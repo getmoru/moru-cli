@@ -1,10 +1,13 @@
-// owner: moru CLI entrypoint; allowed imports: std, crate::{cli, doctor, git, harness, runtime, session}; forbidden imports: external crates; callers/tests: moru binary; verification: cargo test && cargo build --release.
+// owner: moru CLI entrypoint; allowed imports: std, crate::{agent, cli, doctor, git, harness, runtime, session}; forbidden imports: external crates; callers/tests: moru binary; verification: cargo test && cargo build --release.
 
 mod agent;
+mod bridge;
 mod cli;
 mod doctor;
 mod git;
 mod harness;
+mod harness_mode;
+mod harness_policy;
 mod runtime;
 mod session;
 
@@ -12,6 +15,8 @@ use crate::agent::AgentRuntime;
 use crate::cli::Command;
 use crate::git::ProjectContext;
 use crate::harness::MoruEnvironment;
+use crate::harness_mode::HarnessMode;
+use crate::harness_policy::HarnessPolicy;
 use crate::runtime::LaunchPlan;
 use crate::session::SessionRecord;
 use std::env;
@@ -34,10 +39,10 @@ fn main() {
         Ok(Command::Launch {
             runtime,
             worktree,
-            no_harness,
+            harness_policy,
             dry_run,
             passthrough,
-        }) => match run_launch(runtime, worktree, no_harness, dry_run, passthrough) {
+        }) => match run_launch(runtime, worktree, harness_policy, dry_run, passthrough) {
             Ok(()) => 0,
             Err(err) => {
                 eprintln!("moru: {err}");
@@ -62,10 +67,9 @@ fn run_status(show_all: bool) -> i32 {
             continue;
         }
         let state = if alive { "running" } else { "exited" };
-        let harness = if rec.harness_injected { "harness" } else { "raw" };
         println!(
-            "{:<8} {:<7} {:<7} pid={:<6} {}  ({})",
-            state, rec.runtime, harness, rec.pid, rec.session_id, rec.cwd
+            "{:<8} {:<7} {:<8} pid={:<6} {}  ({})",
+            state, rec.runtime, rec.harness_mode, rec.pid, rec.session_id, rec.cwd
         );
         shown += 1;
     }
@@ -82,26 +86,21 @@ fn run_status(show_all: bool) -> i32 {
 fn run_launch(
     runtime: AgentRuntime,
     worktree: Option<Option<String>>,
-    no_harness: bool,
+    harness_policy: HarnessPolicy,
     dry_run: bool,
     passthrough: Vec<String>,
 ) -> Result<(), String> {
     let env_info = MoruEnvironment::discover();
     let cwd = env::current_dir().map_err(|e| format!("failed to read cwd: {e}"))?;
     let project = ProjectContext::detect(&cwd);
-    let project_root = project.git_root.clone().unwrap_or_else(|| cwd.clone());
 
     let pid = process::id();
     let session_id = SessionRecord::generate_id(runtime.as_str(), pid);
     let mut worktree_path = None;
     let working_dir = if let Some(maybe_name) = worktree {
-        let git_root = project
-            .git_root
-            .as_deref()
-            .ok_or_else(|| "--worktree requires running inside a git repository".to_string())?;
         let slug = maybe_name.unwrap_or_else(|| session_id.clone());
         if dry_run {
-            let simulated = git_root.join(".moru").join("worktrees").join(&slug);
+            let (_, simulated) = project.resolve_worktree_path(&slug)?;
             worktree_path = Some(simulated.display().to_string());
             simulated
         } else {
@@ -113,26 +112,37 @@ fn run_launch(
         cwd
     };
 
-    let inject_harness = !no_harness;
+    // When launching in a linked worktree, --project and MORU_PROJECT_ROOT must point to the
+    // linked worktree itself (not the main checkout, where moru-hook start is blocked).
+    let effective_project = if worktree_path.is_some() {
+        working_dir.clone()
+    } else {
+        project
+            .git_root
+            .clone()
+            .unwrap_or_else(|| working_dir.clone())
+    };
+
+    let (harness_mode, bridge) = env_info.resolve_harness_mode(runtime, harness_policy);
     let plan = LaunchPlan::build(
         runtime,
         &env_info,
-        &project_root,
+        &effective_project,
         &working_dir,
         &session_id,
-        inject_harness,
+        harness_mode,
         &passthrough,
     )?;
 
     if dry_run {
         println!("session: {}", session_id);
         println!("runtime: {}", runtime.as_str());
-        println!("project: {}", project_root.display());
+        println!("project: {}", effective_project.display());
         println!("cwd: {}", plan.cwd.display());
-        println!(
-            "harness: {}",
-            if inject_harness { "injected" } else { "disabled" }
-        );
+        println!("harness: {}", harness_mode.as_str());
+        if let Some(bridge_path) = &bridge.detected_path {
+            println!("bridge: {}", bridge_path.display());
+        }
         println!("program: {}", plan.program.display());
         println!("args: {:?}", plan.args);
         return Ok(());
@@ -145,12 +155,13 @@ fn run_launch(
     let record = SessionRecord {
         session_id: session_id.clone(),
         runtime: runtime.as_str().to_string(),
-        project_root: project_root.display().to_string(),
+        project_root: effective_project.display().to_string(),
         cwd: plan.cwd.display().to_string(),
         worktree: worktree_path,
         pid,
         started_at_unix: now_unix,
-        harness_injected: inject_harness,
+        harness_injected: harness_mode == HarnessMode::Injected,
+        harness_mode: harness_mode.as_str().to_string(),
     };
     let _ = record.write(&env_info.moru_dir);
 

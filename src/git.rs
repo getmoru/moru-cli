@@ -18,17 +18,27 @@ impl ProjectContext {
         }
     }
 
+    /// Resolve the sanitized `<git_root>/.moru/worktrees/<safe_slug>` path without creating it.
+    pub fn resolve_worktree_path(&self, slug: &str) -> Result<(String, PathBuf), String> {
+        let git_root = self
+            .git_root
+            .as_deref()
+            .ok_or_else(|| "--worktree requires running inside a git repository".to_string())?;
+        let safe_slug = sanitize_slug(slug)?;
+        let target = git_root.join(".moru").join("worktrees").join(&safe_slug);
+        Ok((safe_slug, target))
+    }
+
     /// Create or reuse `<git_root>/.moru/worktrees/<slug>` on branch `moru/<slug>`.
     pub fn prepare_worktree(&self, slug: &str) -> Result<PathBuf, String> {
         let git_root = self
             .git_root
             .as_deref()
             .ok_or_else(|| "--worktree requires running inside a git repository".to_string())?;
-        let safe_slug = sanitize_slug(slug)?;
+        let (safe_slug, target) = self.resolve_worktree_path(slug)?;
         let worktrees_dir = git_root.join(".moru").join("worktrees");
         fs::create_dir_all(&worktrees_dir)
             .map_err(|e| format!("failed to create {}: {e}", worktrees_dir.display()))?;
-        let target = worktrees_dir.join(&safe_slug);
         if target.exists() {
             if target.join(".git").exists() {
                 return Ok(target);
@@ -120,7 +130,17 @@ mod tests {
     fn sanitizes_worktree_slugs() {
         assert_eq!(sanitize_slug("Feat/Login Fix").unwrap(), "feat-login-fix");
         assert_eq!(sanitize_slug("  fix_123  ").unwrap(), "fix-123");
+        assert_eq!(sanitize_slug("../../etc").unwrap(), "etc");
         assert!(sanitize_slug("   ").is_err());
         assert!(sanitize_slug("../..").is_err());
+
+        let ctx = ProjectContext {
+            cwd: PathBuf::from("/tmp/repo"),
+            git_root: Some(PathBuf::from("/tmp/repo")),
+        };
+        let (slug, path) = ctx.resolve_worktree_path("../../etc").unwrap();
+        assert_eq!(slug, "etc");
+        assert_eq!(path, PathBuf::from("/tmp/repo/.moru/worktrees/etc"));
+        assert!(!path.display().to_string().contains(".."));
     }
 }

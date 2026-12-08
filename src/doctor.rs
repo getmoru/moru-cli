@@ -1,4 +1,4 @@
-// owner: run_doctor (moru doctor diagnostic output); allowed imports: std, crate::{cli, git, harness, runtime, session}; forbidden imports: external crates; callers/tests: main.rs; verification: cargo test.
+// owner: run_doctor (moru doctor diagnostic output); allowed imports: std, crate::{agent, git, harness, runtime, session}; forbidden imports: external crates; callers/tests: main.rs; verification: cargo test.
 
 use crate::agent::AgentRuntime;
 use crate::git::ProjectContext;
@@ -13,6 +13,13 @@ pub fn run_doctor() -> i32 {
     let project = ProjectContext::detect(&cwd);
 
     println!("moru doctor (v{})", env!("CARGO_PKG_VERSION"));
+    match LaunchPlan::find_in_path("moru") {
+        Some(p) => println!("  moru: OK ({})", p.display()),
+        None => println!(
+            "  moru: WARN (not found in PATH; add {} to PATH)",
+            env_info.moru_dir.join("bin").display()
+        ),
+    }
     println!("  cwd: {}", project.cwd.display());
     match &project.git_root {
         Some(root) => println!("  git root: {}", root.display()),
@@ -33,19 +40,33 @@ pub fn run_doctor() -> i32 {
 
     println!("runtimes:");
     let mut any_runtime = false;
-    for rt in [
-        AgentRuntime::Claude,
-        AgentRuntime::Codex,
-        AgentRuntime::Grok,
-        AgentRuntime::Agy,
-    ] {
-        match LaunchPlan::find_in_path(rt.binary_name()) {
+    for rt in AgentRuntime::ALL {
+        let bin_status = match LaunchPlan::find_in_path(rt.binary_name()) {
             Some(path) => {
                 any_runtime = true;
-                println!("  {:<8} OK ({})", rt.as_str(), path.display());
+                format!("OK ({})", path.display())
             }
-            None => println!("  {:<8} not found in PATH", rt.as_str()),
-        }
+            None => "not found in PATH".to_string(),
+        };
+        let bridge = env_info.detect_bridge(rt);
+        let bridge_status = match &bridge.detected_path {
+            Some(path) => format!("bridge: OK ({})", path.display()),
+            None => match rt {
+                AgentRuntime::Agy => format!(
+                    "bridge: missing ({}; no instruction flag, fallback uses --add-dir)",
+                    bridge.expected_path.display()
+                ),
+                AgentRuntime::Gemini => format!(
+                    "bridge: missing ({}; no instruction flag, fallback uses --include-directories)",
+                    bridge.expected_path.display()
+                ),
+                _ => format!(
+                    "bridge: missing ({}; will inject harness flags)",
+                    bridge.expected_path.display()
+                ),
+            },
+        };
+        println!("  {:<8} {} | {}", rt.as_str(), bin_status, bridge_status);
     }
 
     let sessions = SessionRecord::list(&env_info.moru_dir);

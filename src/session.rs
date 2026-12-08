@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,6 +15,7 @@ pub struct SessionRecord {
     pub pid: u32,
     pub started_at_unix: u64,
     pub harness_injected: bool,
+    pub harness_mode: String,
 }
 
 impl SessionRecord {
@@ -78,6 +79,9 @@ impl SessionRecord {
         {
             Command::new("/bin/kill")
                 .args(["-0", &self.pid.to_string()])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
                 .status()
                 .map(|s| s.success())
                 .unwrap_or(false)
@@ -110,7 +114,7 @@ fn serialize_session_json(r: &SessionRecord) -> String {
         None => "null".to_string(),
     };
     format!(
-        "{{\n  \"schema\": 1,\n  \"sessionId\": \"{}\",\n  \"runtime\": \"{}\",\n  \"projectRoot\": \"{}\",\n  \"cwd\": \"{}\",\n  \"worktree\": {},\n  \"pid\": {},\n  \"startedAtUnix\": {},\n  \"harnessInjected\": {}\n}}\n",
+        "{{\n  \"schema\": 1,\n  \"sessionId\": \"{}\",\n  \"runtime\": \"{}\",\n  \"projectRoot\": \"{}\",\n  \"cwd\": \"{}\",\n  \"worktree\": {},\n  \"pid\": {},\n  \"startedAtUnix\": {},\n  \"harnessInjected\": {},\n  \"harnessMode\": \"{}\"\n}}\n",
         json_escape(&r.session_id),
         json_escape(&r.runtime),
         json_escape(&r.project_root),
@@ -118,7 +122,8 @@ fn serialize_session_json(r: &SessionRecord) -> String {
         worktree,
         r.pid,
         r.started_at_unix,
-        r.harness_injected
+        r.harness_injected,
+        json_escape(&r.harness_mode)
     )
 }
 
@@ -174,6 +179,14 @@ fn extract_json_bool(content: &str, key: &str) -> Option<bool> {
 }
 
 fn parse_session_json(content: &str) -> Option<SessionRecord> {
+    let harness_injected = extract_json_bool(content, "harnessInjected").unwrap_or(false);
+    let harness_mode = extract_json_string(content, "harnessMode").unwrap_or_else(|| {
+        if harness_injected {
+            "injected".to_string()
+        } else {
+            "raw".to_string()
+        }
+    });
     Some(SessionRecord {
         session_id: extract_json_string(content, "sessionId")?,
         runtime: extract_json_string(content, "runtime")?,
@@ -182,7 +195,8 @@ fn parse_session_json(content: &str) -> Option<SessionRecord> {
         worktree: extract_json_string(content, "worktree"),
         pid: extract_json_u64(content, "pid")? as u32,
         started_at_unix: extract_json_u64(content, "startedAtUnix")?,
-        harness_injected: extract_json_bool(content, "harnessInjected").unwrap_or(false),
+        harness_injected,
+        harness_mode,
     })
 }
 
@@ -201,18 +215,26 @@ mod tests {
         let rec = SessionRecord {
             session_id: "moru-claude-123-45".to_string(),
             runtime: "claude".to_string(),
-            project_root: "/tmp/demo".to_string(),
+            project_root: "/tmp/demo/.moru/worktrees/feat".to_string(),
             cwd: "/tmp/demo/.moru/worktrees/feat".to_string(),
             worktree: Some("/tmp/demo/.moru/worktrees/feat".to_string()),
             pid: std::process::id(),
             started_at_unix: 1_700_000_000,
-            harness_injected: true,
+            harness_injected: false,
+            harness_mode: "bridge".to_string(),
         };
         let written = rec.write(&tmp).unwrap();
         assert!(written.is_file());
         let listed = SessionRecord::list(&tmp);
         assert_eq!(listed, vec![rec.clone()]);
         assert!(rec.is_alive());
+
+        let dead = SessionRecord {
+            pid: 999_999,
+            ..rec
+        };
+        assert!(!dead.is_alive());
+
         let _ = fs::remove_dir_all(&tmp);
     }
 }

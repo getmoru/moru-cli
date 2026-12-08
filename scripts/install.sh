@@ -2,7 +2,50 @@
 set -eu
 
 REPO="${MORU_CLI_REPO:-taehwandev/moru-cli}"
-INSTALL_DIR="${MORU_INSTALL_DIR:-$HOME/.local/bin}"
+INSTALL_DIR="${MORU_INSTALL_DIR:-$HOME/.moru/bin}"
+FROM_SOURCE=0
+
+for arg in "$@"; do
+  case "$arg" in
+    --from-source)
+      FROM_SOURCE=1
+      ;;
+    -h|--help)
+      echo "Usage: $0 [--from-source]"
+      echo "  --from-source  Build locally with cargo build --release and install to \$INSTALL_DIR (default: ~/.moru/bin)"
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $arg" >&2
+      exit 2
+      ;;
+  esac
+done
+
+print_path_hint() {
+  echo "Installed moru to ${INSTALL_DIR}/moru"
+  case ":${PATH}:" in
+    *":${INSTALL_DIR}:"*) ;;
+    *)
+      echo "Add to PATH: export PATH=\"${INSTALL_DIR}:\$PATH\""
+      ;;
+  esac
+}
+
+if [ "$FROM_SOURCE" -eq 1 ]; then
+  if [ -f "Cargo.toml" ]; then
+    SRC_ROOT="$(pwd)"
+  else
+    SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+    SRC_ROOT="$(CDPATH= cd -- "${SCRIPT_DIR}/.." && pwd)"
+  fi
+  echo "Building moru from source in ${SRC_ROOT}..."
+  (cd "$SRC_ROOT" && cargo build --release)
+  mkdir -p "$INSTALL_DIR"
+  install -m 0755 "${SRC_ROOT}/target/release/moru" "${INSTALL_DIR}/moru"
+  print_path_hint
+  exit 0
+fi
 
 OS="$(uname -s)"
 ARCH="$(uname -m)"
@@ -43,11 +86,4 @@ tar -xzf "${TMP_DIR}/moru.tar.gz" -C "$TMP_DIR"
 
 mkdir -p "$INSTALL_DIR"
 install -m 0755 "${TMP_DIR}/moru" "${INSTALL_DIR}/moru"
-
-echo "Installed moru to ${INSTALL_DIR}/moru"
-case ":${PATH}:" in
-  *":${INSTALL_DIR}:"*) ;;
-  *)
-    echo "Add to PATH: export PATH=\"${INSTALL_DIR}:\$PATH\""
-    ;;
-esac
+print_path_hint
