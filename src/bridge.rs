@@ -43,7 +43,7 @@ impl BridgeDetection {
                     detected_path: detected,
                 }
             }
-            AgentRuntime::Gemini | AgentRuntime::Agy => {
+            AgentRuntime::Agy => {
                 let expected = home_dir.join(".gemini").join("GEMINI.md");
                 let detected = file_contains_bridge(&expected).then(|| expected.clone());
                 Self {

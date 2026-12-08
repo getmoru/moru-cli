@@ -1,4 +1,4 @@
-// owner: moru CLI entrypoint; allowed imports: std, crate::{agent, bridge, cli, config, doctor, git, harness, harness_mode, harness_policy, runtime, session, setup, update}; forbidden imports: external crates; callers/tests: moru binary; verification: cargo test && cargo build --release.
+// owner: moru CLI entrypoint; allowed imports: std, crate::{agent, bridge, cli, config, doctor, git, harness, harness_mode, harness_policy, runtime, runtimes, session, setup, update}; forbidden imports: external crates; callers/tests: moru binary; verification: cargo test && cargo build --release.
 
 mod agent;
 mod bridge;
@@ -10,6 +10,7 @@ mod harness;
 mod harness_mode;
 mod harness_policy;
 mod runtime;
+mod runtimes;
 mod session;
 mod setup;
 mod update;
@@ -39,6 +40,7 @@ fn main() {
             0
         }
         Ok(Command::Doctor) => doctor::run_doctor(),
+        Ok(Command::Runtimes { json }) => runtimes::run_runtimes(json),
         Ok(Command::Status { all }) => run_status(all),
         Ok(Command::Setup { runtime }) => match setup::run_setup(runtime) {
             Ok(()) => 0,
@@ -123,10 +125,10 @@ fn run_launch(
                     rt
                 }
                 None => {
-                    return Err(
-                        "no supported runtime found in PATH (expected one of: claude, codex, agy, gemini, grok). Install one and run `moru setup`."
-                            .to_string(),
-                    );
+                    return Err(format!(
+                        "no supported runtime found in PATH (expected one of: {}). Install one and run `moru setup`.",
+                        AgentRuntime::expected_names()
+                    ));
                 }
             }
         }

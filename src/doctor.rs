@@ -56,6 +56,7 @@ pub fn run_doctor() -> i32 {
     }
 
     println!("runtimes:");
+    println!("  {:<8} {:<6} STATUS", "NAME", "ALIAS");
     let mut any_runtime = false;
     for rt in AgentRuntime::ALL {
         let bin_status = match LaunchPlan::find_in_path(rt.binary_name()) {
@@ -73,7 +74,14 @@ pub fn run_doctor() -> i32 {
             ),
             None => "no global bridge (moru injects harness directly)".to_string(),
         };
-        println!("  {:<8} {} | {}", rt.as_str(), bin_status, bridge_status);
+        let aliases = rt.aliases().join(",");
+        println!(
+            "  {:<8} {:<6} {} | {}",
+            rt.as_str(),
+            aliases,
+            bin_status,
+            bridge_status
+        );
     }
 
     let sessions = SessionRecord::list(&env_info.moru_dir);

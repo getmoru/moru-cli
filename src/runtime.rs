@@ -117,19 +117,6 @@ impl LaunchPlan {
                     args.extend(merged);
                     text_injected = true;
                 }
-                AgentRuntime::Gemini => {
-                    if let Some(core_root) = &env_info.moru_core_root {
-                        args.push("--include-directories".to_string());
-                        args.push(core_root.display().to_string());
-                    }
-                    let merged = merge_initial_prompt(
-                        passthrough,
-                        &prompt,
-                        &["-i", "--prompt-interactive", "-p", "--prompt"],
-                    );
-                    args.extend(merged);
-                    text_injected = true;
-                }
             }
         } else {
             args.extend_from_slice(passthrough);
@@ -318,26 +305,25 @@ mod tests {
     }
 
     #[test]
-    fn prepends_harness_to_existing_agy_and_gemini_prompt_flags() {
+    fn prepends_harness_to_existing_agy_prompt_flags() {
         let env_info = test_env();
         let wt = Path::new("/tmp/proj");
-        for rt in [AgentRuntime::Agy, AgentRuntime::Gemini] {
-            let bin = PathBuf::from(format!("/usr/bin/{}", rt.binary_name()));
-            let pass = vec!["-p".to_string(), "hello world".to_string()];
-            let plan = LaunchPlan::build_with_program(
-                rt,
-                bin,
-                &env_info,
-                wt,
-                wt,
-                "moru-3",
-                HarnessMode::Injected,
-                &pass,
-            );
-            assert!(!plan.args.iter().any(|a| a == "-i"));
-            let idx = plan.args.iter().position(|a| a == "-p").unwrap();
-            assert!(plan.args[idx + 1].contains("[Moru Zero-Footprint Runtime Harness]"));
-            assert!(plan.args[idx + 1].ends_with("\n\nhello world"));
-        }
+        let rt = AgentRuntime::Agy;
+        let bin = PathBuf::from(format!("/usr/bin/{}", rt.binary_name()));
+        let pass = vec!["-p".to_string(), "hello world".to_string()];
+        let plan = LaunchPlan::build_with_program(
+            rt,
+            bin,
+            &env_info,
+            wt,
+            wt,
+            "moru-3",
+            HarnessMode::Injected,
+            &pass,
+        );
+        assert!(!plan.args.iter().any(|a| a == "-i"));
+        let idx = plan.args.iter().position(|a| a == "-p").unwrap();
+        assert!(plan.args[idx + 1].contains("[Moru Zero-Footprint Runtime Harness]"));
+        assert!(plan.args[idx + 1].ends_with("\n\nhello world"));
     }
 }
