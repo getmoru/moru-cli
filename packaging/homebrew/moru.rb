@@ -3,7 +3,7 @@
 class Moru < Formula
   desc "Zero-footprint Rust launcher for Claude Code, Codex CLI, Gemini CLI, AGY, and Grok"
   homepage "https://github.com/taehwandev/moru-cli"
-  version "26.50.2"
+  version "26.50.3"
   license "Apache-2.0"
 
   on_macos do

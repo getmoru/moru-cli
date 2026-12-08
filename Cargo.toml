@@ -1,6 +1,6 @@
 [package]
 name = "moru-cli"
-version = "26.50.2"
+version = "26.50.3"
 edition = "2021"
 description = "Zero-footprint Rust launcher for Claude Code, Codex CLI, AGY, Gemini CLI, and Grok with Moru Core harness injection"
 license = "Apache-2.0"
