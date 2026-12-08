@@ -1,0 +1,17 @@
+[package]
+name = "moru-cli"
+version = "26.50.0"
+edition = "2021"
+description = "Zero-footprint Rust launcher for Claude Code, Codex CLI, and Grok with Moru Core harness injection and local session tracking"
+license = "Apache-2.0"
+repository = "https://github.com/taehwandev/moru-cli"
+
+[[bin]]
+name = "moru"
+path = "src/main.rs"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = "symbols"
