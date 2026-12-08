@@ -128,24 +128,9 @@ impl LaunchPlan {
             HarnessMode::Raw
         };
 
-        let mut env_pairs = vec![
-            ("MORU_CLI_LAUNCHED".to_string(), "1".to_string()),
-            ("MORU_SESSION_ID".to_string(), session_id.to_string()),
-            (
-                "MORU_PROJECT_ROOT".to_string(),
-                project_dir.display().to_string(),
-            ),
-            (
-                "MORU_HARNESS_MODE".to_string(),
-                effective_mode.as_str().to_string(),
-            ),
-        ];
-        if let Some(core_root) = &env_info.moru_core_root {
-            env_pairs.push((
-                "MORU_CORE_ROOT".to_string(),
-                core_root.display().to_string(),
-            ));
-        }
+        let env_pairs = build_env_pairs(env_info, project_dir, session_id, effective_mode, |k| {
+            env::var(k).ok()
+        });
 
         Self {
             program,
@@ -184,6 +169,45 @@ impl LaunchPlan {
             }
         }
     }
+}
+
+fn build_env_pairs(
+    env_info: &MoruEnvironment,
+    project_dir: &Path,
+    session_id: &str,
+    effective_mode: HarnessMode,
+    env_lookup: impl Fn(&str) -> Option<String>,
+) -> Vec<(String, String)> {
+    let mut env_pairs = vec![
+        ("MORU_CLI_LAUNCHED".to_string(), "1".to_string()),
+        ("MORU_CLI_SESSION_ID".to_string(), session_id.to_string()),
+        (
+            "MORU_HARNESS_MODE".to_string(),
+            effective_mode.as_str().to_string(),
+        ),
+    ];
+    if env_lookup("MORU_SESSION_ID")
+        .filter(|v| !v.is_empty())
+        .is_none()
+    {
+        env_pairs.push(("MORU_SESSION_ID".to_string(), session_id.to_string()));
+    }
+    if env_lookup("MORU_PROJECT_ROOT")
+        .filter(|v| !v.is_empty())
+        .is_none()
+    {
+        env_pairs.push((
+            "MORU_PROJECT_ROOT".to_string(),
+            project_dir.display().to_string(),
+        ));
+    }
+    if let Some(core_root) = &env_info.moru_core_root {
+        env_pairs.push((
+            "MORU_CORE_ROOT".to_string(),
+            core_root.display().to_string(),
+        ));
+    }
+    env_pairs
 }
 
 /// Prepend `harness` to an existing user prompt flag if present; otherwise inject via `-i <harness>`.
@@ -325,5 +349,82 @@ mod tests {
         let idx = plan.args.iter().position(|a| a == "-p").unwrap();
         assert!(plan.args[idx + 1].contains("[Moru Zero-Footprint Runtime Harness]"));
         assert!(plan.args[idx + 1].ends_with("\n\nhello world"));
+    }
+
+    #[test]
+    fn sets_session_and_project_root_when_absent_and_always_sets_cli_session_id() {
+        let env_info = test_env();
+        let project = Path::new("/tmp/proj");
+        let pairs = build_env_pairs(
+            &env_info,
+            project,
+            "moru-cli-123",
+            HarnessMode::Injected,
+            |_| None,
+        );
+        let find = |key: &str| {
+            pairs
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(find("MORU_CLI_LAUNCHED"), Some("1"));
+        assert_eq!(find("MORU_CLI_SESSION_ID"), Some("moru-cli-123"));
+        assert_eq!(find("MORU_SESSION_ID"), Some("moru-cli-123"));
+        assert_eq!(find("MORU_PROJECT_ROOT"), Some("/tmp/proj"));
+        assert_eq!(find("MORU_HARNESS_MODE"), Some("injected"));
+        assert_eq!(find("MORU_CORE_ROOT"), Some("/tmp/moru-core"));
+    }
+
+    #[test]
+    fn preserves_existing_host_session_id_and_project_root() {
+        let env_info = test_env();
+        let project = Path::new("/tmp/proj");
+        let pairs = build_env_pairs(
+            &env_info,
+            project,
+            "moru-cli-456",
+            HarnessMode::Injected,
+            |key| match key {
+                "MORU_SESSION_ID" => Some("app-session-99".to_string()),
+                "MORU_PROJECT_ROOT" => Some("/host/project/root".to_string()),
+                _ => None,
+            },
+        );
+        let find = |key: &str| {
+            pairs
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(find("MORU_CLI_SESSION_ID"), Some("moru-cli-456"));
+        assert_eq!(find("MORU_SESSION_ID"), None);
+        assert_eq!(find("MORU_PROJECT_ROOT"), None);
+    }
+
+    #[test]
+    fn fills_empty_host_env_values_while_keeping_non_empty_ones() {
+        let env_info = test_env();
+        let project = Path::new("/tmp/proj");
+        let pairs = build_env_pairs(
+            &env_info,
+            project,
+            "moru-cli-789",
+            HarnessMode::Raw,
+            |key| match key {
+                "MORU_SESSION_ID" => Some("".to_string()),
+                "MORU_PROJECT_ROOT" => Some("/host/root".to_string()),
+                _ => None,
+            },
+        );
+        let find = |key: &str| {
+            pairs
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(find("MORU_CLI_SESSION_ID"), Some("moru-cli-789"));
+        assert_eq!(find("MORU_SESSION_ID"), Some("moru-cli-789"));
+        assert_eq!(find("MORU_PROJECT_ROOT"), None);
     }
 }

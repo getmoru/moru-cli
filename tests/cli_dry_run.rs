@@ -408,3 +408,89 @@ fn status_and_doctor_silence_dead_pid_and_report_duplicate_bridge_and_path_warni
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn exec_preserves_host_session_env_and_sets_cli_session_id() {
+    let tmp = unique_tmp("keep-host-env");
+    let home = tmp.join("home");
+    let _core = setup_moru_home(&home);
+    let bin_dir = tmp.join("fake-bin");
+    fs::create_dir_all(&bin_dir).unwrap();
+    let claude = bin_dir.join("claude");
+    fs::write(
+        &claude,
+        "#!/bin/sh\nprintf 'MORU_SESSION_ID=%s\\nMORU_CLI_SESSION_ID=%s\\nMORU_PROJECT_ROOT=%s\\nMORU_PROJECT_ID=%s\\nMORU_TASK_ID=%s\\n' \"$MORU_SESSION_ID\" \"$MORU_CLI_SESSION_ID\" \"$MORU_PROJECT_ROOT\" \"$MORU_PROJECT_ID\" \"$MORU_TASK_ID\"\n",
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path_env = format!("{}:/usr/bin:/bin", bin_dir.display());
+
+    // 1. When host env already sets MORU_SESSION_ID / MORU_PROJECT_ROOT, moru preserves them
+    //    and records its own session id in MORU_CLI_SESSION_ID.
+    let preserved = Command::new(moru_bin())
+        .args(["claude", "--", "--version"])
+        .current_dir(&tmp)
+        .env("HOME", &home)
+        .env("PATH", &path_env)
+        .env("MORU_SESSION_ID", "host-session-42")
+        .env("MORU_PROJECT_ROOT", "/host/app/project")
+        .env("MORU_PROJECT_ID", "proj-7")
+        .env("MORU_TASK_ID", "task-9")
+        .output()
+        .unwrap();
+    assert!(preserved.status.success());
+    let preserved_out = String::from_utf8_lossy(&preserved.stdout);
+    assert!(
+        preserved_out.contains("MORU_SESSION_ID=host-session-42\n"),
+        "expected host MORU_SESSION_ID to be preserved:\n{preserved_out}"
+    );
+    assert!(
+        preserved_out.contains("MORU_PROJECT_ROOT=/host/app/project\n"),
+        "expected host MORU_PROJECT_ROOT to be preserved:\n{preserved_out}"
+    );
+    assert!(preserved_out.contains("MORU_PROJECT_ID=proj-7\n"));
+    assert!(preserved_out.contains("MORU_TASK_ID=task-9\n"));
+    let cli_id = preserved_out
+        .lines()
+        .find_map(|line| line.strip_prefix("MORU_CLI_SESSION_ID="))
+        .unwrap_or("");
+    assert!(
+        cli_id.starts_with("moru-claude-"),
+        "expected MORU_CLI_SESSION_ID to hold moru's own session id, got: {cli_id}"
+    );
+    assert_ne!(cli_id, "host-session-42");
+
+    // 2. When host env does NOT set them, moru populates MORU_SESSION_ID and MORU_PROJECT_ROOT.
+    let fresh = Command::new(moru_bin())
+        .args(["claude", "--", "--version"])
+        .current_dir(&tmp)
+        .env("HOME", &home)
+        .env("PATH", &path_env)
+        .env_remove("MORU_SESSION_ID")
+        .env_remove("MORU_PROJECT_ROOT")
+        .output()
+        .unwrap();
+    assert!(fresh.status.success());
+    let fresh_out = String::from_utf8_lossy(&fresh.stdout);
+    let fresh_session = fresh_out
+        .lines()
+        .find_map(|line| line.strip_prefix("MORU_SESSION_ID="))
+        .unwrap_or("");
+    let fresh_cli_session = fresh_out
+        .lines()
+        .find_map(|line| line.strip_prefix("MORU_CLI_SESSION_ID="))
+        .unwrap_or("");
+    let fresh_project = fresh_out
+        .lines()
+        .find_map(|line| line.strip_prefix("MORU_PROJECT_ROOT="))
+        .unwrap_or("");
+    assert!(fresh_session.starts_with("moru-claude-"));
+    assert_eq!(fresh_session, fresh_cli_session);
+    assert!(!fresh_project.is_empty());
+
+    let _ = fs::remove_dir_all(&tmp);
+}
