@@ -13,8 +13,8 @@ impl AgentRuntime {
     pub const ALL: [Self; 5] = [
         Self::Claude,
         Self::Codex,
-        Self::Gemini,
         Self::Agy,
+        Self::Gemini,
         Self::Grok,
     ];
 

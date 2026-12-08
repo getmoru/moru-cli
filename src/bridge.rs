@@ -13,6 +13,7 @@ pub struct BridgeDetection {
 }
 
 impl BridgeDetection {
+    #[cfg(test)]
     pub fn is_present(&self) -> bool {
         self.detected_path.is_some()
     }

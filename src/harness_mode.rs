@@ -2,7 +2,6 @@
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HarnessMode {
-    Bridge,
     Injected,
     Raw,
 }
@@ -10,7 +9,6 @@ pub enum HarnessMode {
 impl HarnessMode {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Bridge => "bridge",
             Self::Injected => "injected",
             Self::Raw => "raw",
         }

@@ -2,7 +2,7 @@
 name = "moru-cli"
 version = "26.50.2"
 edition = "2021"
-description = "Zero-footprint Rust launcher for Claude Code, Codex CLI, Gemini CLI, AGY, and Grok with bridge-first Moru Core harness support"
+description = "Zero-footprint Rust launcher for Claude Code, Codex CLI, AGY, Gemini CLI, and Grok with Moru Core harness injection"
 license = "Apache-2.0"
 repository = "https://github.com/taehwandev/moru-cli"
 

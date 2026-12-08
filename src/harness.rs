@@ -63,14 +63,7 @@ impl MoruEnvironment {
         let bridge = self.detect_bridge(runtime);
         let mode = match policy {
             HarnessPolicy::Disable => HarnessMode::Raw,
-            HarnessPolicy::Force => HarnessMode::Injected,
-            HarnessPolicy::Auto => {
-                if bridge.is_present() {
-                    HarnessMode::Bridge
-                } else {
-                    HarnessMode::Injected
-                }
-            }
+            HarnessPolicy::Auto | HarnessPolicy::Force => HarnessMode::Injected,
         };
         (mode, bridge)
     }
@@ -197,7 +190,8 @@ mod tests {
         for rt in AgentRuntime::ALL {
             let (mode, bridge) = env_present.resolve_harness_mode(rt, HarnessPolicy::Auto);
             assert!(bridge.is_present());
-            assert_eq!(mode, HarnessMode::Bridge);
+            // Always inject by default even when a legacy global bridge exists.
+            assert_eq!(mode, HarnessMode::Injected);
             assert_eq!(
                 env_present.resolve_harness_mode(rt, HarnessPolicy::Force).0,
                 HarnessMode::Injected

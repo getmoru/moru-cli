@@ -1,6 +1,7 @@
-// owner: run_doctor (moru doctor diagnostic output); allowed imports: std, crate::{agent, git, harness, runtime, session}; forbidden imports: external crates; callers/tests: main.rs; verification: cargo test.
+// owner: run_doctor (moru doctor diagnostic output); allowed imports: std, crate::{agent, config, git, harness, runtime, session}; forbidden imports: external crates; callers/tests: main.rs; verification: cargo test.
 
 use crate::agent::AgentRuntime;
+use crate::config::CliConfig;
 use crate::git::ProjectContext;
 use crate::harness::MoruEnvironment;
 use crate::runtime::LaunchPlan;
@@ -9,6 +10,7 @@ use std::env;
 
 pub fn run_doctor() -> i32 {
     let env_info = MoruEnvironment::discover();
+    let cfg = CliConfig::load(&env_info.moru_dir);
     let cwd = env::current_dir().unwrap_or_else(|_| env_info.home_dir.clone());
     let project = ProjectContext::detect(&cwd);
 
@@ -20,6 +22,18 @@ pub fn run_doctor() -> i32 {
             env_info.moru_dir.join("bin").display()
         ),
     }
+    match cfg.resolve_default_runtime() {
+        Some((rt, true)) => println!(
+            "  default runtime: {} ({})",
+            rt.as_str(),
+            CliConfig::config_path(&env_info.moru_dir).display()
+        ),
+        Some((rt, false)) => println!(
+            "  default runtime: {} (auto-detected; run `moru setup` to configure)",
+            rt.as_str()
+        ),
+        None => println!("  default runtime: NONE (install a runtime and run `moru setup`)"),
+    }
     println!("  cwd: {}", project.cwd.display());
     match &project.git_root {
         Some(root) => println!("  git root: {}", root.display()),
@@ -27,7 +41,10 @@ pub fn run_doctor() -> i32 {
     }
     match &env_info.moru_core_root {
         Some(core) => println!("  moru-core: OK ({})", core.display()),
-        None => println!("  moru-core: MISSING (~/.moru/moru-root or ~/.moru/core)"),
+        None => println!(
+            "  moru-core: MISSING (run `moru setup` to clone into {}, or set MORU_CORE_ROOT / ~/.moru/moru-root)",
+            env_info.moru_dir.join("core").display()
+        ),
     }
     match &env_info.moru_hook_bin {
         Some(hook) => println!("  moru-hook: OK ({})", hook.display()),
@@ -50,21 +67,11 @@ pub fn run_doctor() -> i32 {
         };
         let bridge = env_info.detect_bridge(rt);
         let bridge_status = match &bridge.detected_path {
-            Some(path) => format!("bridge: OK ({})", path.display()),
-            None => match rt {
-                AgentRuntime::Agy => format!(
-                    "bridge: missing ({}; no instruction flag, fallback uses --add-dir)",
-                    bridge.expected_path.display()
-                ),
-                AgentRuntime::Gemini => format!(
-                    "bridge: missing ({}; no instruction flag, fallback uses --include-directories)",
-                    bridge.expected_path.display()
-                ),
-                _ => format!(
-                    "bridge: missing ({}; will inject harness flags)",
-                    bridge.expected_path.display()
-                ),
-            },
+            Some(path) => format!(
+                "global bridge also present ({}) -> instructions arrive twice; remove the bridge section to rely on moru",
+                path.display()
+            ),
+            None => "no global bridge (moru injects harness directly)".to_string(),
         };
         println!("  {:<8} {} | {}", rt.as_str(), bin_status, bridge_status);
     }

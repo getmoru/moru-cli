@@ -1,8 +1,9 @@
-// owner: moru CLI entrypoint; allowed imports: std, crate::{agent, cli, doctor, git, harness, runtime, session}; forbidden imports: external crates; callers/tests: moru binary; verification: cargo test && cargo build --release.
+// owner: moru CLI entrypoint; allowed imports: std, crate::{agent, bridge, cli, config, doctor, git, harness, harness_mode, harness_policy, runtime, session, setup, update}; forbidden imports: external crates; callers/tests: moru binary; verification: cargo test && cargo build --release.
 
 mod agent;
 mod bridge;
 mod cli;
+mod config;
 mod doctor;
 mod git;
 mod harness;
@@ -10,9 +11,12 @@ mod harness_mode;
 mod harness_policy;
 mod runtime;
 mod session;
+mod setup;
+mod update;
 
 use crate::agent::AgentRuntime;
 use crate::cli::Command;
+use crate::config::CliConfig;
 use crate::git::ProjectContext;
 use crate::harness::MoruEnvironment;
 use crate::harness_mode::HarnessMode;
@@ -36,6 +40,20 @@ fn main() {
         }
         Ok(Command::Doctor) => doctor::run_doctor(),
         Ok(Command::Status { all }) => run_status(all),
+        Ok(Command::Setup { runtime }) => match setup::run_setup(runtime) {
+            Ok(()) => 0,
+            Err(err) => {
+                eprintln!("moru: {err}");
+                1
+            }
+        },
+        Ok(Command::Update) => match update::run_update() {
+            Ok(()) => 0,
+            Err(err) => {
+                eprintln!("moru: {err}");
+                1
+            }
+        },
         Ok(Command::Launch {
             runtime,
             worktree,
@@ -84,13 +102,36 @@ fn run_status(show_all: bool) -> i32 {
 }
 
 fn run_launch(
-    runtime: AgentRuntime,
+    requested_runtime: Option<AgentRuntime>,
     worktree: Option<Option<String>>,
     harness_policy: HarnessPolicy,
     dry_run: bool,
     passthrough: Vec<String>,
 ) -> Result<(), String> {
     let env_info = MoruEnvironment::discover();
+    let runtime = match requested_runtime {
+        Some(rt) => rt,
+        None => {
+            let cfg = CliConfig::load(&env_info.moru_dir);
+            match cfg.resolve_default_runtime() {
+                Some((rt, true)) => rt,
+                Some((rt, false)) => {
+                    eprintln!(
+                        "moru: no default runtime configured; using {} (run `moru setup` to change)",
+                        rt.as_str()
+                    );
+                    rt
+                }
+                None => {
+                    return Err(
+                        "no supported runtime found in PATH (expected one of: claude, codex, agy, gemini, grok). Install one and run `moru setup`."
+                            .to_string(),
+                    );
+                }
+            }
+        }
+    };
+
     let cwd = env::current_dir().map_err(|e| format!("failed to read cwd: {e}"))?;
     let project = ProjectContext::detect(&cwd);
 
@@ -123,14 +164,14 @@ fn run_launch(
             .unwrap_or_else(|| working_dir.clone())
     };
 
-    let (harness_mode, bridge) = env_info.resolve_harness_mode(runtime, harness_policy);
+    let (requested_mode, bridge) = env_info.resolve_harness_mode(runtime, harness_policy);
     let plan = LaunchPlan::build(
         runtime,
         &env_info,
         &effective_project,
         &working_dir,
         &session_id,
-        harness_mode,
+        requested_mode,
         &passthrough,
     )?;
 
@@ -139,9 +180,14 @@ fn run_launch(
         println!("runtime: {}", runtime.as_str());
         println!("project: {}", effective_project.display());
         println!("cwd: {}", plan.cwd.display());
-        println!("harness: {}", harness_mode.as_str());
-        if let Some(bridge_path) = &bridge.detected_path {
-            println!("bridge: {}", bridge_path.display());
+        println!("harness: {}", plan.harness_mode.as_str());
+        if plan.harness_mode == HarnessMode::Injected {
+            if let Some(bridge_path) = &bridge.detected_path {
+                println!(
+                    "bridge_warning: global bridge also present ({}) -> instructions arrive twice; remove the bridge section to rely on moru",
+                    bridge_path.display()
+                );
+            }
         }
         println!("program: {}", plan.program.display());
         println!("args: {:?}", plan.args);
@@ -160,8 +206,8 @@ fn run_launch(
         worktree: worktree_path,
         pid,
         started_at_unix: now_unix,
-        harness_injected: harness_mode == HarnessMode::Injected,
-        harness_mode: harness_mode.as_str().to_string(),
+        harness_injected: plan.harness_mode == HarnessMode::Injected,
+        harness_mode: plan.harness_mode.as_str().to_string(),
     };
     let _ = record.write(&env_info.moru_dir);
 

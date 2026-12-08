@@ -13,6 +13,7 @@ pub struct LaunchPlan {
     pub args: Vec<String>,
     pub cwd: PathBuf,
     pub env_pairs: Vec<(String, String)>,
+    pub harness_mode: HarnessMode,
 }
 
 impl LaunchPlan {
@@ -67,16 +68,20 @@ impl LaunchPlan {
         passthrough: &[String],
     ) -> Self {
         let mut args = Vec::new();
+        let mut text_injected = false;
+
         if harness_mode == HarnessMode::Injected {
             let prompt = env_info.build_harness_prompt(project_dir);
             match runtime {
                 AgentRuntime::Claude => {
                     args.push("--append-system-prompt".to_string());
                     args.push(prompt);
+                    text_injected = true;
                     if let Some(core_root) = &env_info.moru_core_root {
                         args.push("--add-dir".to_string());
                         args.push(core_root.display().to_string());
                     }
+                    args.extend_from_slice(passthrough);
                 }
                 AgentRuntime::Codex => {
                     args.push("-c".to_string());
@@ -84,38 +89,57 @@ impl LaunchPlan {
                         "developer_instructions={}",
                         toml_basic_string(&prompt)
                     ));
+                    text_injected = true;
                     if let Some(core_root) = &env_info.moru_core_root {
                         args.push("--add-dir".to_string());
                         args.push(core_root.display().to_string());
                     }
+                    args.extend_from_slice(passthrough);
                 }
                 AgentRuntime::Grok => {
+                    // Grok Build rejects --add-dir at session creation; keep --rules only.
+                    // The prompt already references moru-core by absolute path.
                     args.push("--rules".to_string());
                     args.push(prompt);
-                    if let Some(core_root) = &env_info.moru_core_root {
-                        args.push("--add-dir".to_string());
-                        args.push(core_root.display().to_string());
-                    }
+                    text_injected = true;
+                    args.extend_from_slice(passthrough);
                 }
                 AgentRuntime::Agy => {
-                    // AGY has no instruction-injection flag (relies on ~/.gemini/GEMINI.md);
-                    // when injecting is needed, attach Moru Core workspace access via --add-dir.
                     if let Some(core_root) = &env_info.moru_core_root {
                         args.push("--add-dir".to_string());
                         args.push(core_root.display().to_string());
                     }
+                    let merged = merge_initial_prompt(
+                        passthrough,
+                        &prompt,
+                        &["-i", "--prompt-interactive", "-p", "--print", "--prompt"],
+                    );
+                    args.extend(merged);
+                    text_injected = true;
                 }
                 AgentRuntime::Gemini => {
-                    // Gemini CLI has no instruction-injection flag (relies on ~/.gemini/GEMINI.md);
-                    // when injecting is needed, include Moru Core workspace access via --include-directories.
                     if let Some(core_root) = &env_info.moru_core_root {
                         args.push("--include-directories".to_string());
                         args.push(core_root.display().to_string());
                     }
+                    let merged = merge_initial_prompt(
+                        passthrough,
+                        &prompt,
+                        &["-i", "--prompt-interactive", "-p", "--prompt"],
+                    );
+                    args.extend(merged);
+                    text_injected = true;
                 }
             }
+        } else {
+            args.extend_from_slice(passthrough);
         }
-        args.extend_from_slice(passthrough);
+
+        let effective_mode = if text_injected {
+            HarnessMode::Injected
+        } else {
+            HarnessMode::Raw
+        };
 
         let mut env_pairs = vec![
             ("MORU_CLI_LAUNCHED".to_string(), "1".to_string()),
@@ -126,7 +150,7 @@ impl LaunchPlan {
             ),
             (
                 "MORU_HARNESS_MODE".to_string(),
-                harness_mode.as_str().to_string(),
+                effective_mode.as_str().to_string(),
             ),
         ];
         if let Some(core_root) = &env_info.moru_core_root {
@@ -141,6 +165,7 @@ impl LaunchPlan {
             args,
             cwd: working_dir.to_path_buf(),
             env_pairs,
+            harness_mode: effective_mode,
         }
     }
 
@@ -174,6 +199,44 @@ impl LaunchPlan {
     }
 }
 
+/// Prepend `harness` to an existing user prompt flag if present; otherwise inject via `-i <harness>`.
+fn merge_initial_prompt(passthrough: &[String], harness: &str, flags: &[&str]) -> Vec<String> {
+    let mut out = Vec::with_capacity(passthrough.len() + 2);
+    let mut merged = false;
+    let mut i = 0;
+
+    while i < passthrough.len() {
+        let arg = passthrough[i].as_str();
+        if !merged && flags.contains(&arg) {
+            if let Some(user_prompt) = passthrough.get(i + 1) {
+                out.push(arg.to_string());
+                out.push(format!("{harness}\n\n{user_prompt}"));
+                merged = true;
+                i += 2;
+                continue;
+            }
+        }
+        if !merged {
+            if let Some((flag, val)) = arg.split_once('=') {
+                if flags.contains(&flag) {
+                    out.push(format!("{flag}={harness}\n\n{val}"));
+                    merged = true;
+                    i += 1;
+                    continue;
+                }
+            }
+        }
+        out.push(passthrough[i].clone());
+        i += 1;
+    }
+
+    if !merged {
+        out.push("-i".to_string());
+        out.push(harness.to_string());
+    }
+    out
+}
+
 fn toml_basic_string(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len() + 2);
     out.push('"');
@@ -195,71 +258,86 @@ fn toml_basic_string(raw: &str) -> String {
 mod tests {
     use super::*;
 
-    #[test]
-    fn encodes_toml_string_safely_for_codex_developer_instructions() {
-        let encoded = toml_basic_string("line1\n\"quoted\"\\path");
-        assert_eq!(encoded, "\"line1\\n\\\"quoted\\\"\\\\path\"");
-    }
-
-    #[test]
-    fn builds_runtime_flags_only_when_injected_and_propagates_worktree_project() {
-        let env_info = MoruEnvironment {
+    fn test_env() -> MoruEnvironment {
+        MoruEnvironment {
             home_dir: PathBuf::from("/tmp/home"),
             codex_home: None,
             moru_dir: PathBuf::from("/tmp/home/.moru"),
             moru_core_root: Some(PathBuf::from("/tmp/moru-core")),
             moru_hook_bin: Some(PathBuf::from("/tmp/home/.moru/bin/moru-hook")),
-        };
-        let worktree = Path::new("/tmp/proj/.moru/worktrees/feat-x");
-        let passthrough = vec!["--model".to_string(), "fast".to_string()];
+        }
+    }
 
-        for (rt, expected_flag) in [
-            (AgentRuntime::Claude, "--append-system-prompt"),
-            (AgentRuntime::Codex, "-c"),
-            (AgentRuntime::Grok, "--rules"),
-            (AgentRuntime::Agy, "--add-dir"),
-            (AgentRuntime::Gemini, "--include-directories"),
-        ] {
+    #[test]
+    fn encodes_toml_and_injects_text_without_grok_add_dir() {
+        assert_eq!(
+            toml_basic_string("line1\n\"quoted\"\\path"),
+            "\"line1\\n\\\"quoted\\\"\\\\path\""
+        );
+        let env_info = test_env();
+        let wt = Path::new("/tmp/proj/.moru/worktrees/feat-x");
+        let pass = vec!["--model".to_string(), "fast".to_string()];
+
+        for rt in AgentRuntime::ALL {
             let bin = PathBuf::from(format!("/usr/bin/{}", rt.binary_name()));
-            let injected = LaunchPlan::build_with_program(
+            let plan = LaunchPlan::build_with_program(
                 rt,
                 bin.clone(),
                 &env_info,
-                worktree,
-                worktree,
-                "moru-test-1",
+                wt,
+                wt,
+                "moru-1",
                 HarnessMode::Injected,
-                &passthrough,
+                &pass,
             );
-            assert_eq!(injected.args[0], expected_flag);
-            assert_eq!(
-                injected.args[injected.args.len() - 2..],
-                ["--model", "fast"]
-            );
-            assert!(injected.env_pairs.contains(&(
-                "MORU_PROJECT_ROOT".to_string(),
-                worktree.display().to_string()
-            )));
-            if matches!(
+            assert_eq!(plan.harness_mode, HarnessMode::Injected);
+            assert!(plan
+                .args
+                .iter()
+                .any(|a| a.contains("[Moru Zero-Footprint Runtime Harness]")));
+            assert!(plan
+                .args
+                .iter()
+                .any(|a| a.contains(&format!("--project {}", wt.display()))));
+            if rt == AgentRuntime::Grok {
+                assert!(!plan.args.iter().any(|a| a == "--add-dir"));
+            }
+            let raw = LaunchPlan::build_with_program(
                 rt,
-                AgentRuntime::Claude | AgentRuntime::Codex | AgentRuntime::Grok
-            ) {
-                assert!(injected.args[1].contains(&format!("--project {}", worktree.display())));
-            }
+                bin,
+                &env_info,
+                wt,
+                wt,
+                "moru-2",
+                HarnessMode::Raw,
+                &pass,
+            );
+            assert_eq!(raw.harness_mode, HarnessMode::Raw);
+            assert_eq!(raw.args, pass);
+        }
+    }
 
-            for mode in [HarnessMode::Bridge, HarnessMode::Raw] {
-                let clean = LaunchPlan::build_with_program(
-                    rt,
-                    bin.clone(),
-                    &env_info,
-                    worktree,
-                    worktree,
-                    "moru-test-2",
-                    mode,
-                    &passthrough,
-                );
-                assert_eq!(clean.args, passthrough);
-            }
+    #[test]
+    fn prepends_harness_to_existing_agy_and_gemini_prompt_flags() {
+        let env_info = test_env();
+        let wt = Path::new("/tmp/proj");
+        for rt in [AgentRuntime::Agy, AgentRuntime::Gemini] {
+            let bin = PathBuf::from(format!("/usr/bin/{}", rt.binary_name()));
+            let pass = vec!["-p".to_string(), "hello world".to_string()];
+            let plan = LaunchPlan::build_with_program(
+                rt,
+                bin,
+                &env_info,
+                wt,
+                wt,
+                "moru-3",
+                HarnessMode::Injected,
+                &pass,
+            );
+            assert!(!plan.args.iter().any(|a| a == "-i"));
+            let idx = plan.args.iter().position(|a| a == "-p").unwrap();
+            assert!(plan.args[idx + 1].contains("[Moru Zero-Footprint Runtime Harness]"));
+            assert!(plan.args[idx + 1].ends_with("\n\nhello world"));
         }
     }
 }

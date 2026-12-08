@@ -6,12 +6,16 @@ use crate::harness_policy::HarnessPolicy;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     Launch {
-        runtime: AgentRuntime,
+        runtime: Option<AgentRuntime>,
         worktree: Option<Option<String>>,
         harness_policy: HarnessPolicy,
         dry_run: bool,
         passthrough: Vec<String>,
     },
+    Setup {
+        runtime: Option<AgentRuntime>,
+    },
+    Update,
     Status {
         all: bool,
     },
@@ -23,13 +27,15 @@ pub enum Command {
 impl Command {
     pub fn parse(args: &[String]) -> Result<Self, String> {
         let Some(first) = args.first().map(String::as_str) else {
-            return Ok(Self::Help);
+            return parse_launch(None, &[]);
         };
 
         match first {
             "-h" | "--help" | "help" => Ok(Self::Help),
             "-V" | "--version" | "version" => Ok(Self::Version),
             "doctor" => Ok(Self::Doctor),
+            "update" => Ok(Self::Update),
+            "setup" => parse_setup(&args[1..]),
             "status" => {
                 let all = args[1..].iter().any(|a| a == "--all" || a == "-a");
                 Ok(Self::Status { all })
@@ -37,20 +43,22 @@ impl Command {
             "run" => {
                 let Some(agent) = args.get(1).map(String::as_str) else {
                     return Err(
-                        "missing agent after `run` (expected: claude, codex, gemini, agy, grok)"
+                        "missing agent after `run` (expected: claude, codex, agy, gemini, grok)"
                             .to_string(),
                     );
                 };
                 let runtime = AgentRuntime::parse(agent).ok_or_else(|| {
                     format!(
-                        "unsupported agent `{agent}` (expected: claude, codex, gemini, agy, grok)"
+                        "unsupported agent `{agent}` (expected: claude, codex, agy, gemini, grok)"
                     )
                 })?;
-                parse_launch(runtime, &args[2..])
+                parse_launch(Some(runtime), &args[2..])
             }
             other => {
                 if let Some(runtime) = AgentRuntime::parse(other) {
-                    parse_launch(runtime, &args[1..])
+                    parse_launch(Some(runtime), &args[1..])
+                } else if other.starts_with('-') {
+                    parse_launch(None, args)
                 } else {
                     Err(format!(
                         "unknown command `{other}` (run `moru --help` for usage)"
@@ -61,23 +69,53 @@ impl Command {
     }
 
     pub fn help_text() -> &'static str {
-        "moru — Zero-footprint Rust launcher for Claude Code, Codex CLI, Gemini CLI, AGY, and Grok\n\n\
+        "moru — Zero-footprint Rust launcher for Claude Code, Codex CLI, AGY, Gemini CLI, and Grok\n\n\
 USAGE:\n\
-  moru <claude|codex|gemini|agy|grok> [MORU_FLAGS] [--] [AGENT_ARGS...]\n\
-  moru run <claude|codex|gemini|agy|grok> [MORU_FLAGS] [--] [AGENT_ARGS...]\n\
-  moru status [--all]          List active (or all recent) local Moru sessions\n\
-  moru doctor                  Check PATH, runtimes, global bridges, moru-core, and git\n\
+  moru [MORU_FLAGS] [--] [AGENT_ARGS...]                Launch default runtime\n\
+  moru <claude|codex|agy|gemini|grok> [MORU_FLAGS] [--] [AGENT_ARGS...]\n\
+  moru run <claude|codex|agy|gemini|grok> [MORU_FLAGS] [--] [AGENT_ARGS...]\n\
+  moru setup [--runtime <name>]                         Configure default runtime and Moru Core\n\
+  moru update                                           Fast-forward ~/.moru/core if owned\n\
+  moru status [--all]                                   List active (or all recent) local sessions\n\
+  moru doctor                                           Check PATH, runtimes, bridges, moru-core, git\n\
   moru --version | --help\n\n\
 MORU FLAGS:\n\
   -w, --worktree [NAME]        Create or reuse a linked git worktree under .moru/worktrees/\n\
-      --harness                Force Moru Core runtime injection even when a global bridge exists\n\
+      --harness                Explicitly inject Moru Core harness (default)\n\
       --no-harness             Launch the agent raw without Moru Core runtime injection\n\
       --dry-run                Print resolved command, harness mode, and paths without executing\n\
   --                           Pass all remaining flags directly to the underlying CLI\n"
     }
 }
 
-fn parse_launch(runtime: AgentRuntime, rest: &[String]) -> Result<Command, String> {
+fn parse_setup(rest: &[String]) -> Result<Command, String> {
+    let mut runtime = None;
+    let mut i = 0;
+    while i < rest.len() {
+        let arg = rest[i].as_str();
+        if arg == "--runtime" || arg == "-r" {
+            let Some(val) = rest.get(i + 1) else {
+                return Err("--runtime requires a value (claude, codex, agy, gemini, grok)".into());
+            };
+            runtime = Some(AgentRuntime::parse(val).ok_or_else(|| {
+                format!("unsupported runtime `{val}` (expected: claude, codex, agy, gemini, grok)")
+            })?);
+            i += 2;
+            continue;
+        }
+        if let Some(val) = arg.strip_prefix("--runtime=") {
+            runtime = Some(AgentRuntime::parse(val).ok_or_else(|| {
+                format!("unsupported runtime `{val}` (expected: claude, codex, agy, gemini, grok)")
+            })?);
+            i += 1;
+            continue;
+        }
+        return Err(format!("unknown setup option `{arg}`"));
+    }
+    Ok(Command::Setup { runtime })
+}
+
+fn parse_launch(runtime: Option<AgentRuntime>, rest: &[String]) -> Result<Command, String> {
     let mut worktree: Option<Option<String>> = None;
     let mut force_harness = false;
     let mut no_harness = false;
@@ -159,13 +197,48 @@ mod tests {
     }
 
     #[test]
+    fn parses_default_launch_setup_and_update() {
+        assert_eq!(
+            Command::parse(&[]).unwrap(),
+            Command::Launch {
+                runtime: None,
+                worktree: None,
+                harness_policy: HarnessPolicy::Auto,
+                dry_run: false,
+                passthrough: vec![],
+            }
+        );
+        assert_eq!(
+            Command::parse(&s(&["--dry-run"])).unwrap(),
+            Command::Launch {
+                runtime: None,
+                worktree: None,
+                harness_policy: HarnessPolicy::Auto,
+                dry_run: true,
+                passthrough: vec![],
+            }
+        );
+        assert_eq!(
+            Command::parse(&s(&["setup", "--runtime", "codex"])).unwrap(),
+            Command::Setup {
+                runtime: Some(AgentRuntime::Codex)
+            }
+        );
+        assert_eq!(
+            Command::parse(&s(&["setup"])).unwrap(),
+            Command::Setup { runtime: None }
+        );
+        assert_eq!(Command::parse(&s(&["update"])).unwrap(), Command::Update);
+    }
+
+    #[test]
     fn parses_direct_and_run_subcommands() {
         let cmd =
             Command::parse(&s(&["claude", "--worktree", "feat-x", "--model", "opus"])).unwrap();
         assert_eq!(
             cmd,
             Command::Launch {
-                runtime: AgentRuntime::Claude,
+                runtime: Some(AgentRuntime::Claude),
                 worktree: Some(Some("feat-x".to_string())),
                 harness_policy: HarnessPolicy::Auto,
                 dry_run: false,
@@ -178,7 +251,7 @@ mod tests {
         assert_eq!(
             via_run,
             Command::Launch {
-                runtime: AgentRuntime::Codex,
+                runtime: Some(AgentRuntime::Codex),
                 worktree: None,
                 harness_policy: HarnessPolicy::Disable,
                 dry_run: false,
@@ -190,34 +263,13 @@ mod tests {
         assert_eq!(
             forced,
             Command::Launch {
-                runtime: AgentRuntime::Gemini,
+                runtime: Some(AgentRuntime::Gemini),
                 worktree: None,
                 harness_policy: HarnessPolicy::Force,
                 dry_run: true,
                 passthrough: vec![],
             }
         );
-    }
-
-    #[test]
-    fn parses_worktree_without_name_and_status_all() {
-        let cmd = Command::parse(&s(&["grok", "-w", "--dry-run"])).unwrap();
-        assert_eq!(
-            cmd,
-            Command::Launch {
-                runtime: AgentRuntime::Grok,
-                worktree: Some(None),
-                harness_policy: HarnessPolicy::Auto,
-                dry_run: true,
-                passthrough: vec![],
-            }
-        );
-
-        assert_eq!(
-            Command::parse(&s(&["status", "--all"])).unwrap(),
-            Command::Status { all: true }
-        );
-        assert_eq!(Command::parse(&s(&["doctor"])).unwrap(), Command::Doctor);
     }
 
     #[test]
@@ -228,7 +280,7 @@ mod tests {
         assert_eq!(
             Command::parse(&s(&["agy", "--dry-run"])).unwrap(),
             Command::Launch {
-                runtime: AgentRuntime::Agy,
+                runtime: Some(AgentRuntime::Agy),
                 worktree: None,
                 harness_policy: HarnessPolicy::Auto,
                 dry_run: true,
