@@ -67,7 +67,7 @@ impl SessionRecord {
                 }
             }
         }
-        records.sort_by(|a, b| b.started_at_unix.cmp(&a.started_at_unix));
+        records.sort_by_key(|r| std::cmp::Reverse(r.started_at_unix));
         records
     }
 
