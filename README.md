@@ -1,8 +1,8 @@
 # moru (`moru-cli`)
 
-**Zero-footprint Rust launcher** for **Claude Code**, **Codex CLI**, and **Grok Build** with runtime Moru Core harness injection, optional git worktree isolation, and local session tracking.
+**Zero-footprint Rust launcher** for **Claude Code**, **Codex CLI**, **Grok Build**, and **Antigravity (AGY)** with runtime Moru Core harness injection, optional git worktree isolation, and local session tracking.
 
-대상 저장소의 `AGENTS.md`를 한 줄도 수정하지 않고, 평소 쓰던 터미널에서 `moru claude` / `moru codex` / `moru grok` 한 줄로 실행합니다. Moru 앱이 꺼져 있어도 100% 독립 동작하며, 켜져 있으면 `~/.moru/sessions/` 로컬 세션 레지스트리를 통해 자동으로 연결됩니다.
+대상 저장소의 `AGENTS.md`를 한 줄도 수정하지 않고, 평소 쓰던 터미널에서 `moru claude` / `moru codex` / `moru grok` / `moru agy` 한 줄로 실행합니다. Moru 앱이 꺼져 있어도 100% 독립 동작하며, 켜져 있으면 `~/.moru/sessions/` 로컬 세션 레지스트리를 통해 자동으로 연결됩니다.
 
 ## 설치
 
@@ -19,7 +19,7 @@ curl -fsSL https://raw.githubusercontent.com/taehwandev/moru-cli/main/scripts/in
 ### 소스에서 로컬 빌드
 ```bash
 cargo build --release
-cp target/release/moru ~/.moru/bin/moru
+cp target/release/moru ~/.local/bin/moru
 ```
 
 ## 사용법
@@ -33,6 +33,9 @@ moru codex
 
 # Grok Build 실행
 moru grok
+
+# Antigravity (AGY) 대화형 실행
+moru agy
 
 # 별도 git worktree 자동 생성 후 실행
 moru claude --worktree feat-login

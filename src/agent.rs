@@ -5,6 +5,7 @@ pub enum AgentRuntime {
     Claude,
     Codex,
     Grok,
+    Agy,
 }
 
 impl AgentRuntime {
@@ -13,6 +14,7 @@ impl AgentRuntime {
             "claude" => Some(Self::Claude),
             "codex" => Some(Self::Codex),
             "grok" => Some(Self::Grok),
+            "agy" => Some(Self::Agy),
             _ => None,
         }
     }
@@ -22,6 +24,7 @@ impl AgentRuntime {
             Self::Claude => "claude",
             Self::Codex => "codex",
             Self::Grok => "grok",
+            Self::Agy => "agy",
         }
     }
 

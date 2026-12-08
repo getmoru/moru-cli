@@ -73,6 +73,13 @@ impl LaunchPlan {
                         args.push(core_root.display().to_string());
                     }
                 }
+                AgentRuntime::Agy => {
+                    // Interactive AGY session: attach Moru Core workspace read access via --add-dir without unattended or permission-bypass flags.
+                    if let Some(core_root) = &env_info.moru_core_root {
+                        args.push("--add-dir".to_string());
+                        args.push(core_root.display().to_string());
+                    }
+                }
             }
         }
         args.extend_from_slice(passthrough);
@@ -167,6 +174,7 @@ mod tests {
             (AgentRuntime::Claude, "--append-system-prompt"),
             (AgentRuntime::Codex, "-c"),
             (AgentRuntime::Grok, "--rules"),
+            (AgentRuntime::Agy, "--add-dir"),
         ] {
             if LaunchPlan::find_in_path(rt.binary_name()).is_none() {
                 continue;

@@ -1,7 +1,7 @@
 class Moru < Formula
-  desc "Zero-footprint Rust launcher for Claude Code, Codex CLI, and Grok with Moru Core"
+  desc "Zero-footprint Rust launcher for Claude Code, Codex CLI, Grok, and AGY with Moru Core"
   homepage "https://github.com/taehwandev/moru-cli"
-  version "26.50.1"
+  version "26.50.2"
   license "Apache-2.0"
 
   on_macos do

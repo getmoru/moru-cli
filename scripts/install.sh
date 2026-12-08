@@ -2,7 +2,7 @@
 set -eu
 
 REPO="${MORU_CLI_REPO:-taehwandev/moru-cli}"
-INSTALL_DIR="${MORU_INSTALL_DIR:-$HOME/.moru/bin}"
+INSTALL_DIR="${MORU_INSTALL_DIR:-$HOME/.local/bin}"
 
 OS="$(uname -s)"
 ARCH="$(uname -m)"

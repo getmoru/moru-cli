@@ -36,11 +36,11 @@ impl Command {
             "run" => {
                 let Some(agent) = args.get(1).map(String::as_str) else {
                     return Err(
-                        "missing agent after `run` (expected: claude, codex, grok)".to_string(),
+                        "missing agent after `run` (expected: claude, codex, grok, agy)".to_string(),
                     );
                 };
                 let runtime = AgentRuntime::parse(agent).ok_or_else(|| {
-                    format!("unsupported agent `{agent}` (expected: claude, codex, grok)")
+                    format!("unsupported agent `{agent}` (expected: claude, codex, grok, agy)")
                 })?;
                 parse_launch(runtime, &args[2..])
             }
@@ -57,10 +57,10 @@ impl Command {
     }
 
     pub fn help_text() -> &'static str {
-        "moru — Zero-footprint Rust launcher for Claude Code, Codex CLI, and Grok\n\n\
+        "moru — Zero-footprint Rust launcher for Claude Code, Codex CLI, Grok, and AGY\n\n\
 USAGE:\n\
-  moru <claude|codex|grok> [MORU_FLAGS] [--] [AGENT_ARGS...]\n\
-  moru run <claude|codex|grok> [MORU_FLAGS] [--] [AGENT_ARGS...]\n\
+  moru <claude|codex|grok|agy> [MORU_FLAGS] [--] [AGENT_ARGS...]\n\
+  moru run <claude|codex|grok|agy> [MORU_FLAGS] [--] [AGENT_ARGS...]\n\
   moru status [--all]          List active (or all recent) local Moru sessions\n\
   moru doctor                  Check installed runtimes, moru-core, and git\n\
   moru --version | --help\n\n\
@@ -187,6 +187,16 @@ mod tests {
     #[test]
     fn rejects_unknown_command() {
         assert!(Command::parse(&s(&["unknown"])).is_err());
-        assert!(Command::parse(&s(&["run", "agy"])).is_err());
+        assert!(Command::parse(&s(&["run", "unknown"])).is_err());
+        assert_eq!(
+            Command::parse(&s(&["agy", "--dry-run"])).unwrap(),
+            Command::Launch {
+                runtime: AgentRuntime::Agy,
+                worktree: None,
+                no_harness: false,
+                dry_run: true,
+                passthrough: vec![],
+            }
+        );
     }
 }

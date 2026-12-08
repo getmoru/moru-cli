@@ -37,6 +37,7 @@ pub fn run_doctor() -> i32 {
         AgentRuntime::Claude,
         AgentRuntime::Codex,
         AgentRuntime::Grok,
+        AgentRuntime::Agy,
     ] {
         match LaunchPlan::find_in_path(rt.binary_name()) {
             Some(path) => {
