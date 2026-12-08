@@ -1,7 +1,7 @@
 # TEMPLATE: Filled at release time with real SHA256 checksums before publishing to taehwandev/homebrew-tap.
 # Release tags follow Moru CalVer without a leading "v" (e.g. 26.50.0).
 class Moru < Formula
-  desc "Zero-footprint Rust launcher for Claude Code, Codex CLI, Gemini CLI, AGY, and Grok"
+  desc "Zero-footprint Rust launcher for Claude Code, Codex CLI, Antigravity (Google), and Grok Build"
   homepage "https://github.com/taehwandev/moru-cli"
   version "26.50.2"
   license "Apache-2.0"

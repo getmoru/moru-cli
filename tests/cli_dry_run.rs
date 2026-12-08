@@ -1,4 +1,4 @@
-// owner: CLI end-to-end dry-run/doctor/status/setup integration tests; allowed imports: std; forbidden imports: external crates; callers/tests: cargo test; verification: cargo test.
+// owner: CLI end-to-end dry-run/doctor/status/setup/runtimes integration tests; allowed imports: std; forbidden imports: external crates; callers/tests: cargo test; verification: cargo test.
 
 use std::env;
 use std::fs;
@@ -54,12 +54,12 @@ fn setup_moru_home(home: &Path) -> PathBuf {
 fn dry_run_always_injects_with_and_without_bridge_and_warns_on_duplicate() {
     let tmp = unique_tmp("always-inject");
     let home = tmp.join("home");
-    let bin_dir = setup_fake_bin_dir(&tmp, &["claude", "codex", "agy", "gemini", "grok"]);
+    let bin_dir = setup_fake_bin_dir(&tmp, &["claude", "codex", "agy", "grok"]);
     let _core = setup_moru_home(&home);
     let path_env = format!("{}:/usr/bin:/bin", bin_dir.display());
 
     // 1. Without global bridge -> injected with harness text, no bridge warning
-    for rt in ["claude", "codex", "agy", "gemini", "grok"] {
+    for rt in ["claude", "codex", "agy", "grok"] {
         let out = Command::new(moru_bin())
             .args([rt, "--dry-run"])
             .env("HOME", &home)
@@ -85,6 +85,7 @@ fn dry_run_always_injects_with_and_without_bridge_and_warns_on_duplicate() {
     }
 
     // 2. With global bridges -> STILL injected by default AND prints duplicate warning
+    // Note: ~/.gemini/GEMINI.md is agy's global bridge file.
     for rel in [
         ".claude/CLAUDE.md",
         ".codex/AGENTS.md",
@@ -96,7 +97,7 @@ fn dry_run_always_injects_with_and_without_bridge_and_warns_on_duplicate() {
         fs::write(p, "## Moru Core Runtime Bridge\n").unwrap();
     }
 
-    for rt in ["claude", "codex", "agy", "gemini", "grok"] {
+    for rt in ["claude", "codex", "agy", "grok"] {
         let out = Command::new(moru_bin())
             .args([rt, "--dry-run"])
             .env("HOME", &home)
@@ -131,22 +132,142 @@ fn dry_run_always_injects_with_and_without_bridge_and_warns_on_duplicate() {
     assert!(raw_out.contains("harness: raw"));
     assert!(raw_out.contains("args: []"));
 
-    // 4. agy / gemini with user `-p` prepends harness rather than dropping user prompt
-    for rt in ["agy", "gemini"] {
-        let out = Command::new(moru_bin())
-            .args([rt, "--dry-run", "--", "-p", "explain this"])
+    // 4. agy with user `-p` prepends harness rather than dropping user prompt
+    let out = Command::new(moru_bin())
+        .args(["agy", "--dry-run", "--", "-p", "explain this"])
+        .env("HOME", &home)
+        .env_remove("MORU_CORE_ROOT")
+        .env("PATH", &path_env)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("harness: injected"));
+    assert!(stdout.contains("[Moru Zero-Footprint Runtime Harness]"));
+    assert!(stdout.contains("explain this"));
+    assert!(!stdout.contains("\"-i\""));
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn aliases_launch_canonical_runtimes_and_gemini_is_rejected() {
+    let tmp = unique_tmp("aliases");
+    let home = tmp.join("home");
+    let bin_dir = setup_fake_bin_dir(&tmp, &["claude", "codex", "agy", "grok", "gemini"]);
+    let _core = setup_moru_home(&home);
+    let path_env = format!("{}:/usr/bin:/bin", bin_dir.display());
+
+    for (alias, canonical) in [
+        ("cc", "claude"),
+        ("cx", "codex"),
+        ("ag", "agy"),
+        ("gk", "grok"),
+    ] {
+        let direct = Command::new(moru_bin())
+            .args([alias, "--dry-run"])
             .env("HOME", &home)
             .env_remove("MORU_CORE_ROOT")
             .env("PATH", &path_env)
             .output()
             .unwrap();
-        assert!(out.status.success());
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        assert!(stdout.contains("harness: injected"));
-        assert!(stdout.contains("[Moru Zero-Footprint Runtime Harness]"));
-        assert!(stdout.contains("explain this"));
-        assert!(!stdout.contains("\"-i\""));
+        assert!(direct.status.success(), "{alias} direct failed");
+        assert!(
+            String::from_utf8_lossy(&direct.stdout).contains(&format!("runtime: {canonical}")),
+            "{alias} did not resolve to {canonical}"
+        );
+
+        let via_run = Command::new(moru_bin())
+            .args(["run", alias, "--dry-run"])
+            .env("HOME", &home)
+            .env_remove("MORU_CORE_ROOT")
+            .env("PATH", &path_env)
+            .output()
+            .unwrap();
+        assert!(via_run.status.success(), "run {alias} failed");
+        assert!(
+            String::from_utf8_lossy(&via_run.stdout).contains(&format!("runtime: {canonical}")),
+            "run {alias} did not resolve to {canonical}"
+        );
     }
+
+    for args in [
+        vec!["gemini", "--dry-run"],
+        vec!["run", "gemini", "--dry-run"],
+        vec!["setup", "--runtime", "gemini"],
+    ] {
+        let rejected = Command::new(moru_bin())
+            .args(&args)
+            .env("HOME", &home)
+            .env_remove("MORU_CORE_ROOT")
+            .env("PATH", &path_env)
+            .output()
+            .unwrap();
+        assert_eq!(
+            rejected.status.code(),
+            Some(2),
+            "expected exit 2 for {args:?}"
+        );
+    }
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn runtimes_json_matches_schema_1_and_reports_installed_or_null() {
+    let tmp = unique_tmp("runtimes-json");
+    let home = tmp.join("home");
+    let bin_dir = setup_fake_bin_dir(&tmp, &["claude", "agy"]);
+    let _core = setup_moru_home(&home);
+    // Restrict PATH to fake-bin only so codex and grok are deterministically absent
+    let path_env = bin_dir.display().to_string();
+
+    let out = Command::new(moru_bin())
+        .args(["runtimes", "--json"])
+        .env("HOME", &home)
+        .env("PATH", &path_env)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(out.stderr.is_empty());
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("\"schema\": 1"), "{stdout}");
+    assert!(stdout.contains("\"runtimes\": ["), "{stdout}");
+    assert!(stdout.contains("\"id\": \"claude\""), "{stdout}");
+    assert!(stdout.contains("\"aliases\": [\"cc\"]"), "{stdout}");
+    assert!(
+        stdout.contains("\"displayName\": \"Claude Code\""),
+        "{stdout}"
+    );
+    assert!(stdout.contains("\"id\": \"codex\""), "{stdout}");
+    assert!(stdout.contains("\"aliases\": [\"cx\"]"), "{stdout}");
+    assert!(stdout.contains("\"id\": \"agy\""), "{stdout}");
+    assert!(stdout.contains("\"aliases\": [\"ag\"]"), "{stdout}");
+    assert!(
+        stdout.contains("\"displayName\": \"Antigravity (Google)\""),
+        "{stdout}"
+    );
+    assert!(stdout.contains("\"id\": \"grok\""), "{stdout}");
+    assert!(stdout.contains("\"aliases\": [\"gk\"]"), "{stdout}");
+    assert!(stdout.contains("\"binary\": \"claude\""), "{stdout}");
+    assert!(stdout.contains("\"injection\": \"--rules\""), "{stdout}");
+    assert!(
+        stdout.contains(&format!(
+            "\"installed\": \"{}\"",
+            bin_dir.join("claude").display()
+        )),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains(&format!(
+            "\"installed\": \"{}\"",
+            bin_dir.join("agy").display()
+        )),
+        "{stdout}"
+    );
+    assert!(stdout.contains("\"installed\": null"), "{stdout}");
+    assert!(!stdout.to_ascii_lowercase().contains("gemini"), "{stdout}");
 
     let _ = fs::remove_dir_all(&tmp);
 }
@@ -171,9 +292,9 @@ fn setup_and_default_runtime_launch_work_without_runtime_arg() {
     assert!(String::from_utf8_lossy(&auto.stdout).contains("runtime: codex"));
     assert!(String::from_utf8_lossy(&auto.stderr).contains("using codex"));
 
-    // Non-interactive `moru setup --runtime agy` saves cli.toml
+    // Non-interactive `moru setup --runtime ag` (via alias) saves canonical `agy` in cli.toml
     let setup = Command::new(moru_bin())
-        .args(["setup", "--runtime", "agy"])
+        .args(["setup", "--runtime", "ag"])
         .env("HOME", &home)
         .env_remove("MORU_CORE_ROOT")
         .env("PATH", &path_env)
@@ -236,7 +357,7 @@ fn dry_run_worktree_sanitizes_slug_and_sets_project_to_worktree() {
 fn status_and_doctor_silence_dead_pid_and_report_duplicate_bridge_and_path_warning() {
     let tmp = unique_tmp("status-doctor");
     let home = tmp.join("home");
-    let bin_dir = setup_fake_bin_dir(&tmp, &["claude", "codex", "agy", "gemini", "grok"]);
+    let bin_dir = setup_fake_bin_dir(&tmp, &["claude", "codex", "agy", "grok"]);
     let _core = setup_moru_home(&home);
     let claude_bridge = home.join(".claude").join("CLAUDE.md");
     fs::create_dir_all(claude_bridge.parent().unwrap()).unwrap();
@@ -274,9 +395,16 @@ fn status_and_doctor_silence_dead_pid_and_report_duplicate_bridge_and_path_warni
     let doctor_stdout = String::from_utf8_lossy(&doctor_out.stdout);
     assert!(doctor_stdout.contains("moru: WARN (not found in PATH"));
     assert!(doctor_stdout.contains("instructions arrive twice"));
-    for rt in ["claude", "codex", "agy", "gemini", "grok"] {
-        assert!(doctor_stdout.contains(&format!("  {rt}")));
+    assert!(doctor_stdout.contains("NAME     ALIAS  STATUS"));
+    for (rt, alias) in [
+        ("claude", "cc"),
+        ("codex", "cx"),
+        ("agy", "ag"),
+        ("grok", "gk"),
+    ] {
+        assert!(doctor_stdout.contains(&format!("  {rt:<8} {alias}")));
     }
+    assert!(!doctor_stdout.contains("  gemini"));
 
     let _ = fs::remove_dir_all(&tmp);
 }

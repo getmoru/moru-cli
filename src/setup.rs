@@ -77,7 +77,12 @@ fn prompt_default_runtime(existing: &CliConfig) -> Result<AgentRuntime, String> 
         } else {
             "not in PATH"
         };
-        println!("  - {:<8} ({})", rt.as_str(), status);
+        println!(
+            "  - {:<8} [{}] ({})",
+            rt.as_str(),
+            rt.aliases().join(","),
+            status
+        );
     }
 
     print!("Default runtime [{}]: ", fallback.as_str());
@@ -93,7 +98,10 @@ fn prompt_default_runtime(existing: &CliConfig) -> Result<AgentRuntime, String> 
         return Ok(fallback);
     }
     AgentRuntime::parse(trimmed).ok_or_else(|| {
-        format!("unsupported runtime `{trimmed}` (expected: claude, codex, agy, gemini, grok)")
+        format!(
+            "unsupported runtime `{trimmed}` (expected: {})",
+            AgentRuntime::expected_names()
+        )
     })
 }
 
