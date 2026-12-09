@@ -89,6 +89,7 @@ impl MoruEnvironment {
              - Repo-local instructions win for product paths, commands, and policy; do not insert Moru routing blocks into target repo AGENTS.md.\n\
              - Read-only lookup, explanation, status, and diagnosis answer directly with bounded evidence (no start/review/finish).\n\
              - Before authorized edits, run `{launcher} start --project {} --rules {rules_root} --command <route> --request \"<USER_REQUEST>\"` once, keep VibeGuard green, verify changes with focused tests, and run `{launcher} review` + `{launcher} finish` before final report or commit.\n\
+             - Default versioning: weekly CalVer — package/app version `YY.WW.N`, Git release tag `vYY.WW.N` (never default new projects to `0.1.0` unless the repo declares SemVer).\n\
              - Never print secret values or push/deploy/delete data without explicit user authority.",
             project_dir.display(),
             project_dir.display(),
