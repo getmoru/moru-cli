@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 
-REPO="${MORU_CLI_REPO:-taehwandev/moru-cli}"
+REPO="${MORU_CLI_REPO:-getmoru/moru-cli}"
 INSTALL_DIR="${MORU_INSTALL_DIR:-$HOME/.moru/bin}"
 FROM_SOURCE=0
 
