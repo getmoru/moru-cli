@@ -109,12 +109,19 @@ impl LaunchPlan {
                         args.push("--add-dir".to_string());
                         args.push(core_root.display().to_string());
                     }
-                    let merged = merge_initial_prompt(
-                        passthrough,
-                        &prompt,
-                        &["-i", "--prompt-interactive", "-p", "--print", "--prompt"],
-                    );
-                    args.extend(merged);
+                    if resumes_agy_conversation(passthrough) {
+                        // The resumed conversation already carries the harness from its first
+                        // turn; agy takes it only as a user prompt, so sending it again would
+                        // post it into the conversation and re-read the whole history.
+                        args.extend_from_slice(passthrough);
+                    } else {
+                        let merged = merge_initial_prompt(
+                            passthrough,
+                            &prompt,
+                            &["-i", "--prompt-interactive", "-p", "--print", "--prompt"],
+                        );
+                        args.extend(merged);
+                    }
                     text_injected = true;
                 }
             }
@@ -211,6 +218,15 @@ fn build_env_pairs(
 }
 
 /// Prepend `harness` to an existing user prompt flag if present; otherwise inject via `-i <harness>`.
+/// Whether agy is asked to continue an existing conversation (`--conversation`/`-r` by id,
+/// `--continue`/`-c` for the latest), with or without `=value`.
+fn resumes_agy_conversation(passthrough: &[String]) -> bool {
+    passthrough.iter().any(|arg| {
+        let flag = arg.split_once('=').map_or(arg.as_str(), |(flag, _)| flag);
+        matches!(flag, "--conversation" | "-r" | "--continue" | "-c")
+    })
+}
+
 fn merge_initial_prompt(passthrough: &[String], harness: &str, flags: &[&str]) -> Vec<String> {
     let mut out = Vec::with_capacity(passthrough.len() + 2);
     let mut merged = false;
@@ -349,6 +365,54 @@ mod tests {
         let idx = plan.args.iter().position(|a| a == "-p").unwrap();
         assert!(plan.args[idx + 1].contains("[Moru Zero-Footprint Runtime Harness]"));
         assert!(plan.args[idx + 1].ends_with("\n\nhello world"));
+    }
+
+    #[test]
+    fn agy_resume_keeps_the_harness_out_of_the_conversation() {
+        let env_info = test_env();
+        let wt = Path::new("/tmp/proj");
+        let bin = PathBuf::from("/usr/bin/agy");
+        let resumes: [&[&str]; 5] = [
+            &["--conversation=8a91231c"],
+            &["--conversation", "8a91231c"],
+            &["-r", "8a91231c"],
+            &["--continue"],
+            &["-c", "-i", "next step"],
+        ];
+        for pass in resumes {
+            let pass: Vec<String> = pass.iter().map(|s| s.to_string()).collect();
+            let plan = LaunchPlan::build_with_program(
+                AgentRuntime::Agy,
+                bin.clone(),
+                &env_info,
+                wt,
+                wt,
+                "moru-r",
+                HarnessMode::Injected,
+                &pass,
+            );
+            assert!(
+                !plan
+                    .args
+                    .iter()
+                    .any(|a| a.contains("[Moru Zero-Footprint Runtime Harness]")),
+                "{pass:?}"
+            );
+            assert!(plan.args.ends_with(&pass), "{pass:?}");
+        }
+
+        let fresh = LaunchPlan::build_with_program(
+            AgentRuntime::Agy,
+            bin,
+            &env_info,
+            wt,
+            wt,
+            "moru-f",
+            HarnessMode::Injected,
+            &["--dangerously-skip-permissions".to_string()],
+        );
+        let idx = fresh.args.iter().position(|a| a == "-i").unwrap();
+        assert!(fresh.args[idx + 1].contains("[Moru Zero-Footprint Runtime Harness]"));
     }
 
     #[test]
