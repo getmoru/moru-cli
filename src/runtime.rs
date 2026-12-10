@@ -124,6 +124,29 @@ impl LaunchPlan {
                     }
                     text_injected = true;
                 }
+                AgentRuntime::Muse => {
+                    // Muse Code has no --append-system-prompt equivalent, so the
+                    // harness is prepended to the initial positional prompt
+                    // (AGY style). The real rule injection is the AGENTS.md
+                    // routing block plus Muse hooks; this keeps the harness in
+                    // context for the first turn.
+                    if resumes_muse_conversation(passthrough) {
+                        // The resumed session already carries the harness from
+                        // its first turn; re-prepending would post it into the
+                        // conversation and re-read the whole history.
+                        args.extend_from_slice(passthrough);
+                    } else if muse_uses_prompt_file(passthrough) {
+                        // `muse exec --prompt-file <file>` cannot be injected
+                        // via argv. Building a temp file with the harness
+                        // prepended is out of scope for v1; fall back to Raw
+                        // mode and rely on AGENTS.md + hooks.
+                        args.extend_from_slice(passthrough);
+                    } else {
+                        let merged = merge_muse_prompt(passthrough, &prompt);
+                        args.extend(merged);
+                        text_injected = true;
+                    }
+                }
             }
         } else {
             args.extend_from_slice(passthrough);
@@ -135,9 +158,16 @@ impl LaunchPlan {
             HarnessMode::Raw
         };
 
-        let env_pairs = build_env_pairs(env_info, project_dir, session_id, effective_mode, |k| {
-            env::var(k).ok()
-        });
+        let mut env_pairs =
+            build_env_pairs(env_info, project_dir, session_id, effective_mode, |k| {
+                env::var(k).ok()
+            });
+        // Declare the runtime for moru-core's session identification: Muse
+        // exposes no session-id env var of its own, so the launcher declares
+        // it and moru-core pairs MORU_AI_TOOL with MORU_CLI_SESSION_ID.
+        if runtime == AgentRuntime::Muse {
+            env_pairs.push(("MORU_AI_TOOL".to_string(), "muse".to_string()));
+        }
 
         Self {
             program,
@@ -261,6 +291,78 @@ fn merge_initial_prompt(passthrough: &[String], harness: &str, flags: &[&str]) -
         out.push("-i".to_string());
         out.push(harness.to_string());
     }
+    out
+}
+
+/// Whether Muse is asked to resume an existing session (`muse exec
+/// --session-id <uuid>`), with or without `=value`. Interactive `/resume`
+/// is a slash command and never appears in argv, so it is not handled here.
+fn resumes_muse_conversation(passthrough: &[String]) -> bool {
+    passthrough.iter().any(|arg| {
+        let flag = arg.split_once('=').map_or(arg.as_str(), |(flag, _)| flag);
+        matches!(flag, "--session-id")
+    })
+}
+
+fn muse_uses_prompt_file(passthrough: &[String]) -> bool {
+    passthrough.iter().any(|arg| {
+        let flag = arg.split_once('=').map_or(arg.as_str(), |(flag, _)| flag);
+        matches!(flag, "--prompt-file")
+    })
+}
+
+/// Prepend `harness` to Muse's first positional prompt. Muse takes its
+/// initial prompt as a positional argument, not a flag, so value-taking
+/// flags (and the value after them) are skipped while scanning. If no
+/// positional prompt is present, the harness itself becomes the prompt.
+/// A leading `exec` subcommand is skipped, not treated as the prompt.
+///
+/// NOTE: `VALUE_FLAGS` must be verified against `muse --help` and
+/// `muse exec --help` on the target Muse version; a missing value-taking
+/// flag makes the harness attach to the wrong argument.
+fn merge_muse_prompt(passthrough: &[String], harness: &str) -> Vec<String> {
+    const VALUE_FLAGS: &[&str] = &[
+        "--model",
+        "--reasoning-effort",
+        "--sandbox-network",
+        "--approval-mode",
+        "--approval-judge",
+        "--session-id",
+        "--max-model-steps",
+        "--prompt-file",
+    ];
+
+    let mut out: Vec<String> = passthrough.to_vec();
+    let start = if out.first().map(|s| s.as_str()) == Some("exec") {
+        1
+    } else {
+        0
+    };
+
+    let mut i = start;
+    while i < out.len() {
+        let arg = out[i].as_str();
+        if arg.starts_with('-') {
+            // `--flag=value` carries its value in the same argument.
+            if arg.contains('=') {
+                i += 1;
+                continue;
+            }
+            // A value-taking flag consumes the next argument too.
+            if VALUE_FLAGS.contains(&arg) {
+                i += 2;
+            } else {
+                i += 1;
+            }
+            continue;
+        }
+        // The first positional argument is the prompt; prepend the harness.
+        out[i] = format!("{harness}\n\n{}", out[i]);
+        return out;
+    }
+
+    // No prompt was given: the harness itself is the first prompt.
+    out.push(harness.to_string());
     out
 }
 
@@ -413,6 +515,97 @@ mod tests {
         );
         let idx = fresh.args.iter().position(|a| a == "-i").unwrap();
         assert!(fresh.args[idx + 1].contains("[Moru Zero-Footprint Runtime Harness]"));
+    }
+
+    #[test]
+    fn prepends_harness_to_muse_positional_prompt() {
+        let env_info = test_env();
+        let wt = Path::new("/tmp/proj");
+        let bin = PathBuf::from("/usr/bin/muse");
+        let pass = vec![
+            "--model".to_string(),
+            "fast".to_string(),
+            "hello world".to_string(),
+        ];
+        let plan = LaunchPlan::build_with_program(
+            AgentRuntime::Muse,
+            bin,
+            &env_info,
+            wt,
+            wt,
+            "moru-muse-1",
+            HarnessMode::Injected,
+            &pass,
+        );
+        assert_eq!(plan.harness_mode, HarnessMode::Injected);
+        let prompt = plan
+            .args
+            .iter()
+            .find(|a| a.ends_with("hello world"))
+            .unwrap();
+        assert!(prompt.contains("[Moru Zero-Footprint Runtime Harness]"));
+        assert!(prompt.starts_with("[Moru Zero-Footprint Runtime Harness]"));
+        // The runtime declaration is available to hooks in the session.
+        assert!(plan
+            .env_pairs
+            .iter()
+            .any(|(k, v)| k == "MORU_AI_TOOL" && v == "muse"));
+    }
+
+    #[test]
+    fn muse_resume_with_session_id_skips_harness() {
+        let env_info = test_env();
+        let wt = Path::new("/tmp/proj");
+        let bin = PathBuf::from("/usr/bin/muse");
+        let pass = vec![
+            "exec".to_string(),
+            "--session-id".to_string(),
+            "00000000-0000-0000-0000-000000000000".to_string(),
+            "continue".to_string(),
+        ];
+        let plan = LaunchPlan::build_with_program(
+            AgentRuntime::Muse,
+            bin,
+            &env_info,
+            wt,
+            wt,
+            "moru-muse-2",
+            HarnessMode::Injected,
+            &pass,
+        );
+        assert_eq!(plan.harness_mode, HarnessMode::Raw);
+        assert!(
+            !plan
+                .args
+                .iter()
+                .any(|a| a.contains("[Moru Zero-Footprint Runtime Harness]"))
+        );
+        assert_eq!(plan.args, pass);
+    }
+
+    #[test]
+    fn muse_prompt_file_skips_argv_injection() {
+        let env_info = test_env();
+        let wt = Path::new("/tmp/proj");
+        let bin = PathBuf::from("/usr/bin/muse");
+        let pass = vec![
+            "exec".to_string(),
+            "--prompt-file".to_string(),
+            "task.md".to_string(),
+        ];
+        let plan = LaunchPlan::build_with_program(
+            AgentRuntime::Muse,
+            bin,
+            &env_info,
+            wt,
+            wt,
+            "moru-muse-3",
+            HarnessMode::Injected,
+            &pass,
+        );
+        // v1 falls back to Raw mode; AGENTS.md + hooks carry the harness.
+        assert_eq!(plan.harness_mode, HarnessMode::Raw);
+        assert_eq!(plan.args, pass);
     }
 
     #[test]
