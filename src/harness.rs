@@ -182,6 +182,7 @@ mod tests {
             custom_codex.join("AGENTS.md"),
             tmp.join(".gemini").join("GEMINI.md"),
             tmp.join(".grok").join("rules").join("moru-core.md"),
+            tmp.join(".config").join("muse").join("settings.json"),
         ] {
             fs::create_dir_all(file.parent().unwrap()).unwrap();
             fs::write(file, "## Moru Core Runtime Bridge\n").unwrap();

@@ -10,6 +10,7 @@ pub enum AgentRuntime {
     Codex,
     Agy,
     Grok,
+    Muse,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,7 +24,7 @@ struct RuntimeSpec {
 }
 
 impl AgentRuntime {
-    const SPECS: [RuntimeSpec; 4] = [
+    const SPECS: [RuntimeSpec; 5] = [
         RuntimeSpec {
             runtime: Self::Claude,
             id: "claude",
@@ -56,9 +57,26 @@ impl AgentRuntime {
             binary: "grok",
             injection: "--rules",
         },
+        RuntimeSpec {
+            runtime: Self::Muse,
+            id: "muse",
+            aliases: &["mu"],
+            display_name: "Muse Code",
+            binary: "muse",
+            // Muse Code has no --append-system-prompt equivalent (verified
+            // 2026-12-10 against the official launch-flags docs). The harness
+            // is prepended to the initial positional prompt instead (AGY style).
+            injection: "prepend to initial prompt (positional)",
+        },
     ];
 
-    pub const ALL: [Self; 4] = [Self::Claude, Self::Codex, Self::Agy, Self::Grok];
+    pub const ALL: [Self; 5] = [
+        Self::Claude,
+        Self::Codex,
+        Self::Agy,
+        Self::Grok,
+        Self::Muse,
+    ];
 
     pub fn parse(raw: &str) -> Option<Self> {
         for spec in &Self::SPECS {
@@ -75,6 +93,7 @@ impl AgentRuntime {
             Self::Codex => &Self::SPECS[1],
             Self::Agy => &Self::SPECS[2],
             Self::Grok => &Self::SPECS[3],
+            Self::Muse => &Self::SPECS[4],
         }
     }
 
@@ -220,6 +239,8 @@ mod tests {
         assert_eq!(AgentRuntime::parse("ag"), Some(AgentRuntime::Agy));
         assert_eq!(AgentRuntime::parse("grok"), Some(AgentRuntime::Grok));
         assert_eq!(AgentRuntime::parse("gk"), Some(AgentRuntime::Grok));
+        assert_eq!(AgentRuntime::parse("muse"), Some(AgentRuntime::Muse));
+        assert_eq!(AgentRuntime::parse("mu"), Some(AgentRuntime::Muse));
     }
 
     #[test]

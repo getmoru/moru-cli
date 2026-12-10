@@ -69,7 +69,7 @@ impl Command {
 
     pub fn help_text() -> String {
         let mut out = String::from(concat!(
-            "moru — Zero-footprint Rust launcher for Claude Code, Codex CLI, Antigravity (Google), and Grok Build\n\n",
+            "moru — Zero-footprint Rust launcher for Claude Code, Codex CLI, Antigravity (Google), Grok Build, and Muse Code\n\n",
             "USAGE:\n",
             "  moru [MORU_FLAGS] [--] [AGENT_ARGS...]                Launch default runtime\n",
             "  moru <runtime|alias> [MORU_FLAGS] [--] [AGENT_ARGS...]\n",
@@ -310,6 +310,7 @@ mod tests {
             ("cx", AgentRuntime::Codex),
             ("ag", AgentRuntime::Agy),
             ("gk", AgentRuntime::Grok),
+            ("mu", AgentRuntime::Muse),
         ] {
             assert_eq!(
                 Command::parse(&s(&[alias, "--dry-run"])).unwrap(),
