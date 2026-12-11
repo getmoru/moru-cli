@@ -111,6 +111,15 @@ impl LaunchPlan {
                     text_injected = true;
                     args.extend_from_slice(passthrough);
                 }
+                AgentRuntime::Muse => {
+                    let headless = passthrough.first().is_some_and(|arg| arg == "exec");
+                    let offset = usize::from(headless);
+                    args.extend_from_slice(&passthrough[..offset]);
+                    args.push("-c".to_string());
+                    args.push(format!("run.system_prompt_append={}", json_string(&prompt)));
+                    args.extend_from_slice(&passthrough[offset..]);
+                    text_injected = true;
+                }
                 AgentRuntime::Agy => {
                     if let Some(core_root) = &env_info.moru_core_root {
                         args.push("--add-dir".to_string());
@@ -326,6 +335,23 @@ fn toml_basic_string(raw: &str) -> String {
     out
 }
 
+fn json_string(raw: &str) -> String {
+    use std::fmt::Write;
+
+    let mut out = String::with_capacity(raw.len() + 2);
+    out.push('"');
+    for ch in raw.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            c if c <= '\u{1f}' => write!(out, "\\u{:04x}", u32::from(c)).unwrap(),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -432,6 +458,33 @@ mod tests {
         ] {
             assert!(has_add_dir(plan(fresh)), "{fresh:?}");
         }
+    }
+
+    #[test]
+    fn muse_headless_receives_its_own_config_and_keeps_raw_argv() {
+        let env_info = test_env();
+        let cwd = Path::new("/tmp/demo");
+        let pass = ["exec", "--provider", "echo", "prompt"].map(str::to_owned);
+        for mode in [HarnessMode::Injected, HarnessMode::Raw] {
+            let plan = LaunchPlan::build_with_program(
+                AgentRuntime::Muse,
+                PathBuf::from("/usr/bin/muse"),
+                &env_info,
+                cwd,
+                cwd,
+                "moru-3",
+                mode,
+                &pass,
+            );
+            if mode == HarnessMode::Injected {
+                assert_eq!(&plan.args[..2], ["exec", "-c"]);
+                assert!(plan.args[2].starts_with("run.system_prompt_append=\""));
+                assert_eq!(&plan.args[3..], &pass[1..]);
+            } else {
+                assert_eq!(plan.args, pass);
+            }
+        }
+        assert_eq!(json_string("a\n\u{7}\""), "\"a\\u000a\\u0007\\\"\"");
     }
 
     #[test]

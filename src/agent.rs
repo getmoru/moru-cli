@@ -10,6 +10,7 @@ pub enum AgentRuntime {
     Codex,
     Agy,
     Grok,
+    Muse,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,7 +24,7 @@ struct RuntimeSpec {
 }
 
 impl AgentRuntime {
-    const SPECS: [RuntimeSpec; 4] = [
+    const SPECS: [RuntimeSpec; 5] = [
         RuntimeSpec {
             runtime: Self::Claude,
             id: "claude",
@@ -56,9 +57,17 @@ impl AgentRuntime {
             binary: "grok",
             injection: "--rules",
         },
+        RuntimeSpec {
+            runtime: Self::Muse,
+            id: "muse",
+            aliases: &["mu"],
+            display_name: "Muse Code",
+            binary: "muse",
+            injection: "-c run.system_prompt_append",
+        },
     ];
 
-    pub const ALL: [Self; 4] = [Self::Claude, Self::Codex, Self::Agy, Self::Grok];
+    pub const ALL: [Self; 5] = [Self::Claude, Self::Codex, Self::Agy, Self::Grok, Self::Muse];
 
     pub fn parse(raw: &str) -> Option<Self> {
         for spec in &Self::SPECS {
@@ -75,6 +84,7 @@ impl AgentRuntime {
             Self::Codex => &Self::SPECS[1],
             Self::Agy => &Self::SPECS[2],
             Self::Grok => &Self::SPECS[3],
+            Self::Muse => &Self::SPECS[4],
         }
     }
 

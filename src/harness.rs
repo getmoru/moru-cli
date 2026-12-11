@@ -190,7 +190,7 @@ mod tests {
         let env_present = MoruEnvironment::from_home_with_codex_home(&tmp, Some(custom_codex));
         for rt in AgentRuntime::ALL {
             let (mode, bridge) = env_present.resolve_harness_mode(rt, HarnessPolicy::Auto);
-            assert!(bridge.is_present());
+            assert_eq!(bridge.is_present(), rt != AgentRuntime::Muse);
             // Always inject by default even when a legacy global bridge exists.
             assert_eq!(mode, HarnessMode::Injected);
             assert_eq!(

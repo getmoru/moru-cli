@@ -60,6 +60,10 @@ impl BridgeDetection {
                     detected_path: detected,
                 }
             }
+            AgentRuntime::Muse => Self {
+                expected_path: home_dir.join(".config/muse/settings.json"),
+                detected_path: None,
+            },
         }
     }
 }
