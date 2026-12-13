@@ -70,13 +70,7 @@ impl AgentRuntime {
         },
     ];
 
-    pub const ALL: [Self; 5] = [
-        Self::Claude,
-        Self::Codex,
-        Self::Agy,
-        Self::Grok,
-        Self::Muse,
-    ];
+    pub const ALL: [Self; 5] = [Self::Claude, Self::Codex, Self::Agy, Self::Grok, Self::Muse];
 
     pub fn parse(raw: &str) -> Option<Self> {
         for spec in &Self::SPECS {

@@ -574,12 +574,10 @@ mod tests {
             &pass,
         );
         assert_eq!(plan.harness_mode, HarnessMode::Raw);
-        assert!(
-            !plan
-                .args
-                .iter()
-                .any(|a| a.contains("[Moru Zero-Footprint Runtime Harness]"))
-        );
+        assert!(!plan
+            .args
+            .iter()
+            .any(|a| a.contains("[Moru Zero-Footprint Runtime Harness]")));
         assert_eq!(plan.args, pass);
     }
 

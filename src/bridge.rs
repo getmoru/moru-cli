@@ -65,10 +65,7 @@ impl BridgeDetection {
                 // the only known global location (a global AGENTS.md location
                 // is not confirmed for Muse Code). If one is defined later,
                 // point this at it instead.
-                let expected = home_dir
-                    .join(".config")
-                    .join("muse")
-                    .join("settings.json");
+                let expected = home_dir.join(".config").join("muse").join("settings.json");
                 let detected = file_contains_bridge(&expected).then(|| expected.clone());
                 Self {
                     expected_path: expected,
