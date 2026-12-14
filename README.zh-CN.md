@@ -37,7 +37,7 @@ cp target/release/moru ~/.moru/bin/moru
 export PATH="$HOME/.moru/bin:$PATH"
 ```
 
-> 已支持通过 Homebrew (`brew install taehwandev/tap/moru`) 与 GitHub Releases 一键脚本 (`scripts/install.sh`) 直接安装 CalVer 正式版本 (`vYY.WW.N`)。
+> 已支持通过 Homebrew (`brew install taehwandev/tap/moru`) 与 GitHub Releases 一键脚本 (`scripts/install.sh`) 直接安装 CalVer 正式版本 (`YY.WW.N`)。
 
 ### 2. 运行 `moru setup`
 

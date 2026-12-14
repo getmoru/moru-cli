@@ -39,7 +39,7 @@ If `~/.moru/bin` is not on your `PATH`, add it to your shell profile manually (t
 export PATH="$HOME/.moru/bin:$PATH"
 ```
 
-> Homebrew (`brew install taehwandev/tap/moru`) and the GitHub Releases one-line installer (`scripts/install.sh`) are available for CalVer releases (`vYY.WW.N`).
+> Homebrew (`brew install taehwandev/tap/moru`) and the GitHub Releases one-line installer (`scripts/install.sh`) are available for CalVer releases (`YY.WW.N`).
 
 ### 2. Run `moru setup`
 
