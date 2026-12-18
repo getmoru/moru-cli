@@ -129,7 +129,7 @@ moru runtimes --json
 
 - **デフォルト常時注入 (Always-inject zero-footprint)**: `moru` 自体が Moru 指示の単一ソースです。対象リポジトリの `AGENTS.md` やグローバルブリッジファイル（`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`agy` 向けの `~/.gemini/GEMINI.md`、`~/.grok/rules/*`）を配置せずに利用できます。
   - `claude` (`cc`): `--append-system-prompt <harness> --add-dir <moru-core>`
-  - `codex` (`cx`): `-c developer_instructions=... --add-dir <moru-core>`
+  - `codex` (`cx`): `-c developer_instructions=... --add-dir <moru-core>` (`resume` では `--add-dir` を付けない: Codex はセッション開始時のワークスペースでのみ再開する)
   - `agy` (`ag`): `--add-dir <moru-core>` + `-i <harness>`（ユーザー指定の `-p`/`--print`/`-i`/`--prompt-interactive`/`--prompt` がある場合は先頭に結合）
   - `grok` (`gk`): `--rules <harness>`（Grok Build が拒否する `--add-dir` は渡さず、Moru Core の絶対パスをプロンプトに記載）
 - **レガシーブリッジ検出（情報表示のみ）**: `moru doctor` と `--dry-run` は、グローバル設定に旧来の `"Moru Core Runtime Bridge"` が残っている場合に指示が二重に届く旨を警告します。グローバル設定ファイルは一切変更しません。

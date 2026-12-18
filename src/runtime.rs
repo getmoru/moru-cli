@@ -90,7 +90,14 @@ impl LaunchPlan {
                         toml_basic_string(&prompt)
                     ));
                     text_injected = true;
-                    if let Some(core_root) = &env_info.moru_core_root {
+                    // Codex refuses to resume with an --add-dir the saved session did not start
+                    // with ("Cannot confirm --add-dir in the current workspace before resuming.");
+                    // a resumed session keeps the workspace roots it was started with.
+                    if let Some(core_root) = env_info
+                        .moru_core_root
+                        .as_ref()
+                        .filter(|_| !resumes_codex_session(passthrough))
+                    {
                         args.push("--add-dir".to_string());
                         args.push(core_root.display().to_string());
                     }
@@ -220,6 +227,28 @@ fn build_env_pairs(
 /// Prepend `harness` to an existing user prompt flag if present; otherwise inject via `-i <harness>`.
 /// Whether agy is asked to continue an existing conversation (`--conversation`/`-r` by id,
 /// `--continue`/`-c` for the latest), with or without `=value`.
+/// True when the first Codex subcommand (after global options and their values) is `resume`.
+fn resumes_codex_session(passthrough: &[String]) -> bool {
+    const TAKES_VALUE: &[&str] = &[
+        "-c", "--config", "-m", "--model", "-p", "--profile", "-s", "--sandbox", "-a",
+        "--ask-for-approval", "-C", "--cd", "-i", "--image", "--add-dir", "--enable", "--disable",
+        "--remote", "--local-provider",
+    ];
+    let mut args = passthrough.iter();
+    while let Some(arg) = args.next() {
+        if arg == "--" {
+            return false;
+        }
+        if !arg.starts_with('-') {
+            return arg == "resume";
+        }
+        if TAKES_VALUE.contains(&arg.as_str()) {
+            args.next();
+        }
+    }
+    false
+}
+
 fn resumes_agy_conversation(passthrough: &[String]) -> bool {
     passthrough.iter().any(|arg| {
         let flag = arg.split_once('=').map_or(arg.as_str(), |(flag, _)| flag);
@@ -341,6 +370,39 @@ mod tests {
             );
             assert_eq!(raw.harness_mode, HarnessMode::Raw);
             assert_eq!(raw.args, pass);
+        }
+    }
+
+    #[test]
+    fn codex_resume_keeps_the_saved_workspace_roots() {
+        let env_info = test_env();
+        let wt = Path::new("/tmp/proj");
+        let plan = |pass: &[&str]| {
+            let pass: Vec<String> = pass.iter().map(|a| a.to_string()).collect();
+            LaunchPlan::build_with_program(
+                AgentRuntime::Codex,
+                PathBuf::from("/usr/bin/codex"),
+                &env_info,
+                wt,
+                wt,
+                "moru-r",
+                HarnessMode::Injected,
+                &pass,
+            )
+            .args
+        };
+        let has_add_dir = |args: Vec<String>| args.iter().any(|a| a == "--add-dir");
+        for resume in [
+            &["resume"][..],
+            &["--no-daemon", "--no-alt-screen", "resume", "01a24ef7-7e2e-70e0-851b-2a54cd57350f"],
+            &["-c", "model=\"x\"", "--model", "fast", "resume", "--last"],
+        ] {
+            let args = plan(resume);
+            assert!(!has_add_dir(args.clone()), "{resume:?}");
+            assert!(args.iter().any(|a| a.starts_with("developer_instructions=")));
+        }
+        for fresh in [&[][..], &["--no-daemon", "--no-alt-screen"], &["exec", "resume"], &["--model", "resume"]] {
+            assert!(has_add_dir(plan(fresh)), "{fresh:?}");
         }
     }
 

@@ -129,7 +129,7 @@ moru runtimes --json
 
 - **기본 항상 주입(Always-inject zero-footprint)**: `moru`가 Moru 지침의 단일 출처입니다. 대상 저장소의 `AGENTS.md`를 수정하거나 전역 브리지 파일(`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `agy`용 `~/.gemini/GEMINI.md`, `~/.grok/rules/*`)을 설치하지 않아도 기본 실행 시 하네스가 주입됩니다.
   - `claude` (`cc`): `--append-system-prompt <harness> --add-dir <moru-core>`
-  - `codex` (`cx`): `-c developer_instructions=... --add-dir <moru-core>`
+  - `codex` (`cx`): `-c developer_instructions=... --add-dir <moru-core>` (`resume`에는 `--add-dir`를 붙이지 않음: Codex는 세션을 시작할 때의 작업 폴더로만 이어서 엶)
   - `agy` (`ag`): `--add-dir <moru-core>` + `-i <harness>` (사용자 `-p`/`--print`/`-i`/`--prompt-interactive`/`--prompt`가 있으면 앞에 결합)
   - `grok` (`gk`): `--rules <harness>` (Grok Build가 거부하는 `--add-dir`은 전달하지 않으며, Moru Core 절대 경로를 프롬프트에 포함)
 - **전역 브리지 감지(안내 전용)**: `moru doctor`와 `--dry-run`은 기존 전역 브리지(`Moru Core Runtime Bridge`)가 남아 있을 경우 지침이 두 번 전달된다는 경고만 표시하며, 해당 파일을 절대 수정하지 않습니다.

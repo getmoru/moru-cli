@@ -137,7 +137,7 @@ moru runtimes --json
 
 - **Always-inject zero-footprint launcher**: `moru` is the single source of Moru instructions. Every launch injects the Moru harness by default without editing target repo `AGENTS.md` or requiring global bridge files (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md` for `agy`, `~/.grok/rules/*`).
   - `claude` (`cc`): `--append-system-prompt <harness> --add-dir <moru-core>`
-  - `codex` (`cx`): `-c developer_instructions=... --add-dir <moru-core>`
+  - `codex` (`cx`): `-c developer_instructions=... --add-dir <moru-core>` (`resume` omits `--add-dir`: Codex only resumes with the workspace roots the session started with)
   - `agy` (`ag`): `--add-dir <moru-core>` + `-i <harness>` (or prepends `<harness>` to user `-p`/`--print`/`-i`/`--prompt-interactive`/`--prompt`)
   - `grok` (`gk`): `--rules <harness>` (omits `--add-dir`, which Grok Build rejects; Moru Core is referenced by absolute path)
 - **Legacy global bridge detection (advisory only)**: `moru doctor` and `--dry-run` warn if a legacy `"Moru Core Runtime Bridge"` section is still present in global agent config so you can remove it and avoid duplicate instructions. `moru` never modifies global agent config files.
