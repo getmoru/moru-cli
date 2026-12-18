@@ -230,9 +230,25 @@ fn build_env_pairs(
 /// True when the first Codex subcommand (after global options and their values) is `resume`.
 fn resumes_codex_session(passthrough: &[String]) -> bool {
     const TAKES_VALUE: &[&str] = &[
-        "-c", "--config", "-m", "--model", "-p", "--profile", "-s", "--sandbox", "-a",
-        "--ask-for-approval", "-C", "--cd", "-i", "--image", "--add-dir", "--enable", "--disable",
-        "--remote", "--local-provider",
+        "-c",
+        "--config",
+        "-m",
+        "--model",
+        "-p",
+        "--profile",
+        "-s",
+        "--sandbox",
+        "-a",
+        "--ask-for-approval",
+        "-C",
+        "--cd",
+        "-i",
+        "--image",
+        "--add-dir",
+        "--enable",
+        "--disable",
+        "--remote",
+        "--local-provider",
     ];
     let mut args = passthrough.iter();
     while let Some(arg) = args.next() {
@@ -394,14 +410,26 @@ mod tests {
         let has_add_dir = |args: Vec<String>| args.iter().any(|a| a == "--add-dir");
         for resume in [
             &["resume"][..],
-            &["--no-daemon", "--no-alt-screen", "resume", "01a24ef7-7e2e-70e0-851b-2a54cd57350f"],
+            &[
+                "--no-daemon",
+                "--no-alt-screen",
+                "resume",
+                "01a24ef7-7e2e-70e0-851b-2a54cd57350f",
+            ],
             &["-c", "model=\"x\"", "--model", "fast", "resume", "--last"],
         ] {
             let args = plan(resume);
             assert!(!has_add_dir(args.clone()), "{resume:?}");
-            assert!(args.iter().any(|a| a.starts_with("developer_instructions=")));
+            assert!(args
+                .iter()
+                .any(|a| a.starts_with("developer_instructions=")));
         }
-        for fresh in [&[][..], &["--no-daemon", "--no-alt-screen"], &["exec", "resume"], &["--model", "resume"]] {
+        for fresh in [
+            &[][..],
+            &["--no-daemon", "--no-alt-screen"],
+            &["exec", "resume"],
+            &["--model", "resume"],
+        ] {
             assert!(has_add_dir(plan(fresh)), "{fresh:?}");
         }
     }
