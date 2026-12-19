@@ -1,5 +1,7 @@
 # moru (`moru-cli`)
 
+Source available under [FSL-1.1-Apache-2.0](LICENSE): competing commercial products and services are excluded; each version becomes available under Apache-2.0 after two years. This licensing change applies from this version onward; previous releases retain Apache-2.0.
+
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md)
 
 > **Language policy**: `README.md` (English) is the source of truth. Localized READMEs (`README.ko.md`, `README.ja.md`, `README.zh-CN.md`) are provided for human readers; English wins on any conflict.
