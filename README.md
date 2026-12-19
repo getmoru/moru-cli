@@ -1,6 +1,6 @@
 # moru (`moru-cli`)
 
-Source available under [FSL-1.1-Apache-2.0](LICENSE): competing commercial products and services are excluded; each version becomes available under Apache-2.0 after two years. This licensing change applies from this version onward; previous releases retain Apache-2.0.
+Licensed under [Apache-2.0](LICENSE).
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md)
 

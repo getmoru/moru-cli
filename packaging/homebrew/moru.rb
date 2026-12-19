@@ -4,7 +4,7 @@ class Moru < Formula
   desc "Zero-footprint Rust launcher for Claude Code, Codex CLI, Antigravity (Google), and Grok Build"
   homepage "https://github.com/getmoru/moru-cli"
   version "26.50.3"
-  license "FSL-1.1-Apache-2.0"
+  license "Apache-2.0"
 
   on_macos do
     if Hardware::CPU.arm?
