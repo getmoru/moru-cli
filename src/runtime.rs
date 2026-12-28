@@ -157,9 +157,10 @@ impl LaunchPlan {
             HarnessMode::Raw
         };
 
-        let mut env_pairs = build_env_pairs(env_info, project_dir, session_id, effective_mode, |k| {
-            env::var(k).ok()
-        });
+        let mut env_pairs =
+            build_env_pairs(env_info, project_dir, session_id, effective_mode, |k| {
+                env::var(k).ok()
+            });
         if let Some(harness_prompt) = agy_env_harness {
             env_pairs.push(("MORU_AGY_HARNESS_PROMPT".to_string(), harness_prompt));
         }
