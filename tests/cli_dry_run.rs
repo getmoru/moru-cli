@@ -71,10 +71,17 @@ fn dry_run_always_injects_with_and_without_bridge_and_warns_on_duplicate() {
         assert!(out.status.success());
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(stdout.contains("harness: injected"), "{rt}:\n{stdout}");
-        assert!(
-            stdout.contains("[Moru Zero-Footprint Runtime Harness]"),
-            "{rt} missing harness text:\n{stdout}"
-        );
+        if rt == "agy" {
+            assert!(
+                !stdout.contains("\"-i\""),
+                "interactive agy must not inject -i:\n{stdout}"
+            );
+        } else {
+            assert!(
+                stdout.contains("[Moru Zero-Footprint Runtime Harness]"),
+                "{rt} missing harness text:\n{stdout}"
+            );
+        }
         assert!(!stdout.contains("bridge_warning:"));
         if rt == "grok" {
             assert!(
@@ -109,10 +116,17 @@ fn dry_run_always_injects_with_and_without_bridge_and_warns_on_duplicate() {
         assert!(out.status.success());
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(stdout.contains("harness: injected"), "{rt}:\n{stdout}");
-        assert!(
-            stdout.contains("[Moru Zero-Footprint Runtime Harness]"),
-            "{rt} must still inject when bridge exists:\n{stdout}"
-        );
+        if rt == "agy" {
+            assert!(
+                !stdout.contains("\"-i\""),
+                "interactive agy must not inject -i when bridge exists:\n{stdout}"
+            );
+        } else {
+            assert!(
+                stdout.contains("[Moru Zero-Footprint Runtime Harness]"),
+                "{rt} must still inject when bridge exists:\n{stdout}"
+            );
+        }
         assert!(
             stdout.contains("instructions arrive twice"),
             "{rt} expected duplicate bridge warning:\n{stdout}"

@@ -47,7 +47,7 @@ impl AgentRuntime {
             aliases: &["ag"],
             display_name: "Antigravity (Google)",
             binary: "agy",
-            injection: "--add-dir + -i (or prepend prompt flag)",
+            injection: "--add-dir + PreInvocation hook (or prepend prompt flag)",
         },
         RuntimeSpec {
             runtime: Self::Grok,

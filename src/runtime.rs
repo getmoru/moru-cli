@@ -69,6 +69,7 @@ impl LaunchPlan {
     ) -> Self {
         let mut args = Vec::new();
         let mut text_injected = false;
+        let mut agy_env_harness: Option<String> = None;
 
         if harness_mode == HarnessMode::Injected {
             let prompt = env_info.build_harness_prompt(project_dir);
@@ -131,12 +132,17 @@ impl LaunchPlan {
                         // post it into the conversation and re-read the whole history.
                         args.extend_from_slice(passthrough);
                     } else {
-                        let merged = merge_initial_prompt(
+                        let (merged, merged_into_prompt) = merge_existing_prompt(
                             passthrough,
                             &prompt,
                             &["-i", "--prompt-interactive", "-p", "--print", "--prompt"],
                         );
                         args.extend(merged);
+                        if !merged_into_prompt {
+                            // Interactive agy with no prompt flag: deliver via PreInvocation hook
+                            // on the first real user turn instead of forcing an extra `-i` turn.
+                            agy_env_harness = Some(prompt);
+                        }
                     }
                     text_injected = true;
                 }
@@ -151,9 +157,12 @@ impl LaunchPlan {
             HarnessMode::Raw
         };
 
-        let env_pairs = build_env_pairs(env_info, project_dir, session_id, effective_mode, |k| {
+        let mut env_pairs = build_env_pairs(env_info, project_dir, session_id, effective_mode, |k| {
             env::var(k).ok()
         });
+        if let Some(harness_prompt) = agy_env_harness {
+            env_pairs.push(("MORU_AGY_HARNESS_PROMPT".to_string(), harness_prompt));
+        }
 
         Self {
             program,
@@ -281,8 +290,13 @@ fn resumes_agy_conversation(passthrough: &[String]) -> bool {
     })
 }
 
-fn merge_initial_prompt(passthrough: &[String], harness: &str, flags: &[&str]) -> Vec<String> {
-    let mut out = Vec::with_capacity(passthrough.len() + 2);
+/// Prepend `harness` to an existing user prompt flag if present; returns `(args, merged)`.
+fn merge_existing_prompt(
+    passthrough: &[String],
+    harness: &str,
+    flags: &[&str],
+) -> (Vec<String>, bool) {
+    let mut out = Vec::with_capacity(passthrough.len());
     let mut merged = false;
     let mut i = 0;
 
@@ -311,11 +325,7 @@ fn merge_initial_prompt(passthrough: &[String], harness: &str, flags: &[&str]) -
         i += 1;
     }
 
-    if !merged {
-        out.push("-i".to_string());
-        out.push(harness.to_string());
-    }
-    out
+    (out, merged)
 }
 
 fn toml_basic_string(raw: &str) -> String {
@@ -389,14 +399,26 @@ mod tests {
                 &pass,
             );
             assert_eq!(plan.harness_mode, HarnessMode::Injected);
-            assert!(plan
-                .args
-                .iter()
-                .any(|a| a.contains("[Moru Zero-Footprint Runtime Harness]")));
-            assert!(plan
-                .args
-                .iter()
-                .any(|a| a.contains(&format!("--project {}", wt.display()))));
+            if rt == AgentRuntime::Agy {
+                assert!(!plan.args.iter().any(|a| a == "-i"));
+                let env_harness = plan
+                    .env_pairs
+                    .iter()
+                    .find(|(k, _)| k == "MORU_AGY_HARNESS_PROMPT")
+                    .map(|(_, v)| v.as_str())
+                    .expect("interactive agy must pass MORU_AGY_HARNESS_PROMPT via env");
+                assert!(env_harness.contains("[Moru Zero-Footprint Runtime Harness]"));
+                assert!(env_harness.contains(&format!("--project {}", wt.display())));
+            } else {
+                assert!(plan
+                    .args
+                    .iter()
+                    .any(|a| a.contains("[Moru Zero-Footprint Runtime Harness]")));
+                assert!(plan
+                    .args
+                    .iter()
+                    .any(|a| a.contains(&format!("--project {}", wt.display()))));
+            }
             if rt == AgentRuntime::Grok {
                 assert!(!plan.args.iter().any(|a| a == "--add-dir"));
             }
@@ -505,6 +527,10 @@ mod tests {
             &pass,
         );
         assert!(!plan.args.iter().any(|a| a == "-i"));
+        assert!(!plan
+            .env_pairs
+            .iter()
+            .any(|(k, _)| k == "MORU_AGY_HARNESS_PROMPT"));
         let idx = plan.args.iter().position(|a| a == "-p").unwrap();
         assert!(plan.args[idx + 1].contains("[Moru Zero-Footprint Runtime Harness]"));
         assert!(plan.args[idx + 1].ends_with("\n\nhello world"));
@@ -541,6 +567,13 @@ mod tests {
                     .any(|a| a.contains("[Moru Zero-Footprint Runtime Harness]")),
                 "{pass:?}"
             );
+            assert!(
+                !plan
+                    .env_pairs
+                    .iter()
+                    .any(|(k, _)| k == "MORU_AGY_HARNESS_PROMPT"),
+                "{pass:?}"
+            );
             assert!(plan.args.ends_with(&pass), "{pass:?}");
         }
 
@@ -554,8 +587,14 @@ mod tests {
             HarnessMode::Injected,
             &["--dangerously-skip-permissions".to_string()],
         );
-        let idx = fresh.args.iter().position(|a| a == "-i").unwrap();
-        assert!(fresh.args[idx + 1].contains("[Moru Zero-Footprint Runtime Harness]"));
+        assert!(!fresh.args.iter().any(|a| a == "-i"));
+        let env_harness = fresh
+            .env_pairs
+            .iter()
+            .find(|(k, _)| k == "MORU_AGY_HARNESS_PROMPT")
+            .map(|(_, v)| v.as_str())
+            .expect("fresh interactive agy must pass MORU_AGY_HARNESS_PROMPT");
+        assert!(env_harness.contains("[Moru Zero-Footprint Runtime Harness]"));
     }
 
     #[test]
